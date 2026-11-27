@@ -65,8 +65,10 @@ class DefaultMediaResolver : MediaResolver {
             host.endsWith(".mymyatt.net") ||
             host.endsWith(".mymypic.net")
         val isTwitterMedia = host == "pbs.twimg.com" && lowerPath.startsWith("/media/")
+        val isJkfAttachment = (host == "jkforum.net" || host == "www.jkforum.net") &&
+            lowerPath.startsWith("/attachment/")
 
-        if (isDirectImageExt || isKnownImageHost || isTwitterMedia) {
+        if (isDirectImageExt || isKnownImageHost || isTwitterMedia || isJkfAttachment) {
             return MediaItem(
                 id = "${host}-${index}",
                 url = trimmed,

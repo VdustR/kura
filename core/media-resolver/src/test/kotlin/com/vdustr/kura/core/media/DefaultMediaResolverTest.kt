@@ -46,6 +46,14 @@ class DefaultMediaResolverTest {
     }
 
     @Test
+    fun `jkf attachment url without extension resolves as image`() = runTest {
+        val item = resolver.resolve("https://jkforum.net/attachment/169841208220210", 0)
+        assertNotNull(item)
+        assertEquals("https://jkforum.net/attachment/169841208220210", item!!.url)
+        assertEquals(MediaType.IMAGE, item.type)
+    }
+
+    @Test
     fun `non media url returns null`() = runTest {
         assertNull(resolver.resolve("https://www.ptt.cc/bbs/Beauty/index.html", 0))
     }
