@@ -13,12 +13,14 @@ import com.vdustr.kura.core.download.DownloadDependenciesProvider
 import com.vdustr.kura.core.download.PostDownloadManager
 import com.vdustr.kura.core.download.VaultStorage
 import com.vdustr.kura.core.media.DefaultMediaResolver
+import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.source.api.CachingSiteSource
 import com.vdustr.kura.source.api.SiteSource
+import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
 
@@ -49,6 +51,30 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
             delegate = PttBeautySource(
                 okHttpClient = okHttpClient,
                 mediaResolver = mediaResolver,
+            ),
+        )
+    }
+
+    val siteSources: Map<SiteId, SiteSource> by lazy {
+        mapOf(
+            SiteId.PTT_BEAUTY to pttBeautySource,
+            SiteId.JKF_CLASSIC_BEAUTY to CachingSiteSource(
+                delegate = JkfSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                    siteId = SiteId.JKF_CLASSIC_BEAUTY,
+                    boardId = "1140",
+                    boardTitle = "JKF 經典美圖",
+                ),
+            ),
+            SiteId.JKF_COOL_PHOTO to CachingSiteSource(
+                delegate = JkfSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                    siteId = SiteId.JKF_COOL_PHOTO,
+                    boardId = "234",
+                    boardTitle = "JKF 清涼寫真",
+                ),
             ),
         )
     }

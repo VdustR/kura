@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         )
 
         val app = application as KuraApplication
-        val siteSource = app.pttBeautySource
+        val siteSources = app.siteSources
 
         setContent {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
 
                 val feedViewModel: FeedViewModel = viewModel(
-                    factory = FeedViewModel.factory(siteSource),
+                    factory = FeedViewModel.factory(siteSources),
                 )
 
                 var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
@@ -136,10 +136,11 @@ class MainActivity : ComponentActivity() {
                         }
                         BackHandler(onBack = backAction)
 
+                        val readerSource = siteSources[screen.summary.siteId] ?: app.pttBeautySource
                         val readerViewModel: ReaderViewModel = viewModel(
                             key = "reader-${screen.summary.id}-${screen.offlineDetail != null}",
                             factory = ReaderViewModel.factory(
-                                siteSource = siteSource,
+                                siteSource = readerSource,
                                 summary = screen.summary,
                                 initialDetail = screen.offlineDetail,
                             ),

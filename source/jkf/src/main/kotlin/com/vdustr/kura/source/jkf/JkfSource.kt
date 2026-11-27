@@ -1,0 +1,189 @@
+package com.vdustr.kura.source.jkf
+
+import com.vdustr.kura.core.media.MediaResolver
+import com.vdustr.kura.core.model.Board
+import com.vdustr.kura.core.model.FetchFailure
+import com.vdustr.kura.core.model.MediaItem
+import com.vdustr.kura.core.model.PostDetail
+import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.PostPage
+import com.vdustr.kura.source.api.SiteSource
+import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import java.io.IOException
+
+class JkfSource(
+    private val okHttpClient: OkHttpClient,
+    private val mediaResolver: MediaResolver,
+    override val siteId: SiteId,
+    private val boardId: String,
+    private val boardTitle: String,
+    private val baseUrl: String = "https://jkforum.net",
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : SiteSource {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override val defaultBoards: List<Board> = listOf(
+        Board(
+            siteId = siteId,
+            boardKey = boardId,
+            title = boardTitle,
+            isAdult = true,
+        ),
+    )
+
+    override suspend fun fetchBoardPosts(
+        boardKey: String,
+        cursor: String?,
+    ): SourceResult<PostPage> = withContext(ioDispatcher) {
+        val activeBoard = boardKey.ifBlank { boardId }
+        val offset = cursor?.toIntOrNull() ?: 0
+        val url = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard" +
+            "?Paging.Limit=$PAGE_LIMIT&Paging.Offset=$offset"
+
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
+                    return@withContext SourceResult.Failure(
+                        FetchFailure.VerificationRequired(
+                            siteId = siteId,
+                            verificationUrl = "${baseUrl.trimEnd('/')}/board/$activeBoard",
+                            reason = "$boardTitle 需要透過內建瀏覽器完成年齡或帳號驗證",
+                        ),
+                    )
+                }
+                if (!response.isSuccessful) {
+                    return@withContext SourceResult.Failure(
+                        FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
+                    )
+                }
+
+                val parsed = json.decodeFromString<JkfListResponse>(body)
+                val articles = parsed.content?.articles.orEmpty()
+                val items = articles.map { dto ->
+                    PostSummary(
+                        id = dto.id.toString(),
+                        siteId = siteId,
+                        boardKey = activeBoard,
+                        title = dto.title,
+                        author = dto.creatorName.ifBlank { "-" },
+                        url = "${baseUrl.trimEnd('/')}/board/$activeBoard/article/${dto.id}",
+                        coverUrl = null,
+                        imageCountHint = dto.imageCount,
+                        publishedAtLabel = dto.publishDate?.take(10),
+                    )
+                }
+                val nextCursor = if (articles.size >= PAGE_LIMIT) {
+                    (offset + articles.size).toString()
+                } else {
+                    null
+                }
+                SourceResult.Success(PostPage(items = items, nextCursor = nextCursor))
+            }
+        } catch (e: IOException) {
+            SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
+        } catch (e: Exception) {
+            SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
+        }
+    }
+
+    override suspend fun fetchPostDetail(
+        summary: PostSummary,
+    ): SourceResult<PostDetail> = withContext(ioDispatcher) {
+        val activeBoard = summary.boardKey.ifBlank { boardId }
+        val apiUrl = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard/${summary.id}"
+        val webUrl = "${baseUrl.trimEnd('/')}/board/$activeBoard/article/${summary.id}"
+
+        try {
+            val request = Request.Builder()
+                .url(apiUrl)
+                .header("Accept", "application/json")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
+                    return@withContext SourceResult.Failure(
+                        FetchFailure.VerificationRequired(
+                            siteId = siteId,
+                            verificationUrl = webUrl,
+                            reason = "$boardTitle 需要透過內建瀏覽器完成驗證後才能檢視文章內容",
+                        ),
+                    )
+                }
+                if (!response.isSuccessful) {
+                    return@withContext SourceResult.Failure(
+                        FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
+                    )
+                }
+
+                val parsed = json.decodeFromString<JkfDetailResponse>(body)
+                val article = parsed.content?.article
+                    ?: return@withContext SourceResult.Failure(FetchFailure.ParseError("Missing JKF article payload"))
+
+                val candidates = mutableListOf<String>()
+                if (article.content.isNotBlank()) {
+                    val doc = Jsoup.parse(article.content, baseUrl)
+                    for (el in doc.select("img[src], a[href]")) {
+                        val raw = if (el.tagName().equals("img", ignoreCase = true)) {
+                            el.attr("src")
+                        } else {
+                            el.attr("href")
+                        }.trim()
+                        if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                            candidates.add(raw)
+                        }
+                    }
+                }
+                for (media in article.medias) {
+                    if (media.source.startsWith("http://") || media.source.startsWith("https://")) {
+                        candidates.add(media.source)
+                    }
+                }
+
+                val seen = LinkedHashSet<String>()
+                val mediaItems = mutableListOf<MediaItem>()
+                for ((idx, rawUrl) in candidates.withIndex()) {
+                    val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
+                    if (seen.add(resolved.url)) {
+                        mediaItems.add(resolved.copy(id = "${summary.id}-${mediaItems.size}"))
+                    }
+                }
+
+                val cleanText = Jsoup.parse(article.content).text().trim()
+                SourceResult.Success(
+                    PostDetail(
+                        summary = summary.copy(
+                            coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                            imageCountHint = article.imageCount ?: mediaItems.size,
+                        ),
+                        bodyText = cleanText,
+                        mediaItems = mediaItems,
+                    ),
+                )
+            }
+        } catch (e: IOException) {
+            SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
+        } catch (e: Exception) {
+            SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
+        }
+    }
+
+    companion object {
+        private const val PAGE_LIMIT = 20
+    }
+}
