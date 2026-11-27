@@ -45,7 +45,8 @@ class AndroidWebViewBrowserFetcher(
         url: String,
         maxWaitMs: Long,
     ): BrowserPageResult = withContext(Dispatchers.Main) {
-        val result = withTimeoutOrNull(maxWaitMs + 3_000L) {
+        android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage start: $url (maxWaitMs=$maxWaitMs)")
+        val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
             suspendCancellableCoroutine { cont ->
                 val webView = createConfiguredWebView()
                 val finished = AtomicBoolean(false)
@@ -55,6 +56,102 @@ class AndroidWebViewBrowserFetcher(
                     if (finished.compareAndSet(false, true) && cont.isActive) {
                         mainHandler.post { webView.destroy() }
                         cont.resume(value)
+                    }
+                }
+
+                fun startPolling(initialDelayMs: Long = 0L) {
+                    if (!pollingStarted.compareAndSet(false, true)) return
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                        if (initialDelayMs > 0L) delay(initialDelayMs)
+                        var lastCount = -1
+                        var settledRounds = 0
+                        val deadline = System.currentTimeMillis() + maxWaitMs
+
+                        while (!finished.get() && System.currentTimeMillis() < deadline) {
+                            val snapshotJson = evaluateDomSnapshot(webView)
+                            if (snapshotJson != null) {
+                                val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
+                                if (parsed != null) {
+                                    val currentHref = parsed.optString("url", "")
+                                    if (currentHref.isBlank() || currentHref == "about:blank") {
+                                        delay(400L)
+                                        continue
+                                    }
+                                    val isChallenge = parsed.optBoolean("isChallenge", false)
+                                    val requiresLogin = parsed.optBoolean("requiresLogin", false)
+                                    if (isChallenge || requiresLogin) {
+                                        android.util.Log.d(
+                                            "KuraBrowserFetcher",
+                                            "VerificationRequired for $url: isChallenge=$isChallenge requiresLogin=$requiresLogin",
+                                        )
+                                        completeOnce(
+                                            BrowserPageResult.VerificationRequired(
+                                                url = url,
+                                                reason = if (requiresLogin) {
+                                                    "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
+                                                } else {
+                                                    "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
+                                                },
+                                            ),
+                                        )
+                                        return@launch
+                                    }
+                                    val imagesArray = parsed.optJSONArray("images")
+                                    val count = imagesArray?.length() ?: 0
+                                    if (count > 0 && count == lastCount) {
+                                        settledRounds++
+                                    } else {
+                                        settledRounds = 0
+                                    }
+                                    lastCount = count
+                                    if (count == 0 || settledRounds == 0) {
+                                        webView.evaluateJavascript("window.scrollBy(0, 800);", null)
+                                    }
+                                    if (count > 0 && settledRounds >= 1) {
+                                        val images = buildList {
+                                            for (i in 0 until count) {
+                                                imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
+                                            }
+                                        }
+                                        android.util.Log.d(
+                                            "KuraBrowserFetcher",
+                                            "Extracted ${images.size} images for $url: ${images.take(5)}",
+                                        )
+                                        completeOnce(
+                                            BrowserPageResult.Success(
+                                                finalUrl = currentHref.ifBlank { url },
+                                                text = parsed.optString("text", ""),
+                                                imageUrls = images,
+                                            ),
+                                        )
+                                        return@launch
+                                    }
+                                }
+                            }
+                            delay(450L)
+                        }
+                        if (finished.get()) return@launch
+                        // Final snapshot after deadline
+                        val finalJson = evaluateDomSnapshot(webView)
+                        val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        val finalImagesArray = finalParsed?.optJSONArray("images")
+                        val finalImages = buildList {
+                            val len = finalImagesArray?.length() ?: 0
+                            for (i in 0 until len) {
+                                finalImagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        }
+                        android.util.Log.d(
+                            "KuraBrowserFetcher",
+                            "Final snapshot for $url: count=${finalImages.size}, images=${finalImages.take(5)}, text=${finalParsed?.optString("text", "")?.take(300)}",
+                        )
+                        completeOnce(
+                            BrowserPageResult.Success(
+                                finalUrl = finalParsed?.optString("url", url) ?: url,
+                                text = finalParsed?.optString("text", "").orEmpty(),
+                                imageUrls = finalImages,
+                            ),
+                        )
                     }
                 }
 
@@ -90,81 +187,8 @@ class AndroidWebViewBrowserFetcher(
                     }
 
                     override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                        if (!pollingStarted.compareAndSet(false, true)) return
-                        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-                            var lastCount = -1
-                            var settledRounds = 0
-                            val deadline = System.currentTimeMillis() + maxWaitMs
-
-                            while (!finished.get() && System.currentTimeMillis() < deadline) {
-                                val snapshotJson = evaluateDomSnapshot(webView)
-                                if (snapshotJson != null) {
-                                    val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
-                                    if (parsed != null) {
-                                        val isChallenge = parsed.optBoolean("isChallenge", false)
-                                        val requiresLogin = parsed.optBoolean("requiresLogin", false)
-                                        if (isChallenge || requiresLogin) {
-                                            completeOnce(
-                                                BrowserPageResult.VerificationRequired(
-                                                    url = url,
-                                                    reason = if (requiresLogin) {
-                                                        "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
-                                                    } else {
-                                                        "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
-                                                    },
-                                                ),
-                                            )
-                                            return@launch
-                                        }
-
-                                        val imgsJson = parsed.optJSONArray("images") ?: JSONArray()
-                                        val count = imgsJson.length()
-                                        if (count > 0 && count == lastCount) {
-                                            settledRounds++
-                                        } else {
-                                            settledRounds = 0
-                                        }
-                                        lastCount = count
-
-                                        if (settledRounds >= 1 && count > 0) {
-                                            val list = buildList {
-                                                for (i in 0 until count) {
-                                                    val u = imgsJson.optString(i)
-                                                    if (u.isNotBlank()) add(u)
-                                                }
-                                            }
-                                            completeOnce(
-                                                BrowserPageResult.Success(
-                                                    finalUrl = parsed.optString("url", url),
-                                                    text = parsed.optString("text", ""),
-                                                    imageUrls = list,
-                                                ),
-                                            )
-                                            return@launch
-                                        }
-                                    }
-                                }
-                                delay(450L)
-                            }
-
-                            // Final snapshot after deadline
-                            val finalJson = evaluateDomSnapshot(webView)
-                            val parsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                            val imgsJson = parsed?.optJSONArray("images") ?: JSONArray()
-                            val list = buildList {
-                                for (i in 0 until imgsJson.length()) {
-                                    val u = imgsJson.optString(i)
-                                    if (u.isNotBlank()) add(u)
-                                }
-                            }
-                            completeOnce(
-                                BrowserPageResult.Success(
-                                    finalUrl = parsed?.optString("url", url) ?: url,
-                                    text = parsed?.optString("text", "").orEmpty(),
-                                    imageUrls = list,
-                                ),
-                            )
-                        }
+                        android.util.Log.d("KuraBrowserFetcher", "onPageFinished: $loadedUrl")
+                        startPolling(0L)
                     }
                 }
 
@@ -174,7 +198,11 @@ class AndroidWebViewBrowserFetcher(
                     }
                 }
                 webView.loadUrl(url)
+                startPolling(initialDelayMs = 1_500L)
             }
+        }
+        if (result == null) {
+            android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage outer timeout for $url")
         }
         result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
     }
@@ -311,6 +339,10 @@ class AndroidWebViewBrowserFetcher(
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
+            val widthSpec = android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY)
+            val heightSpec = android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY)
+            measure(widthSpec, heightSpec)
+            layout(0, 0, 1080, 2400)
         }
     }
 
@@ -324,27 +356,66 @@ class AndroidWebViewBrowserFetcher(
                     title.includes('Just a moment') ||
                     !!document.querySelector('iframe[src*="challenges.cloudflare.com"], .cf-turnstile') ||
                     bodyText.includes('確認您的連線是安全的');
-                  const blockedHints = ['avatar', 'icon', 'logo', 'emoji', 'badge', 'banner', 'ads', 'button', 'loading', 'spinner', 'checkin', 'signin', 'sign-in'];
+                  const blockedHints = [
+                    'avatar', 'icon', 'logo', 'emoji', 'badge', 'banner', 'ads',
+                    'button', 'loading', 'spinner', 'checkin', 'signin', 'sign-in',
+                    'jkforum.net/images/', '/_nuxt/', '.svg', 'default-image', 'error-image'
+                  ];
+                  const isUiChrome = (el) => {
+                    let cur = el;
+                    while (cur && cur.nodeType === 1) {
+                      const tag = cur.tagName.toLowerCase();
+                      if (tag === 'header' || tag === 'footer' || tag === 'nav' || tag === 'aside') {
+                        return true;
+                      }
+                      const style = window.getComputedStyle(cur);
+                      if (style && (style.position === 'fixed' || style.position === 'sticky')) {
+                        return true;
+                      }
+                      cur = cur.parentElement;
+                    }
+                    return false;
+                  };
                   const urls = [];
                   const seen = new Set();
-                  const imgs = Array.from(document.querySelectorAll('img'));
-                  for (const img of imgs) {
-                    const raw = (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '').trim();
-                    if (!raw || (!raw.startsWith('http://') && !raw.startsWith('https://'))) continue;
-                    const lower = raw.toLowerCase();
-                    if (blockedHints.some(h => lower.includes(h))) continue;
-                    const w = img.naturalWidth || 0;
-                    const h = img.naturalHeight || 0;
-                    const looksLikeContentCdn = lower.includes('mymyatt') || lower.includes('mymypic') || lower.includes('imgur') || lower.includes('meee') || lower.includes('mopix') || lower.includes('twimg') || lower.includes('dcard');
+                  const addCandidate = (raw, el, w, h) => {
+                    if (!raw) return;
+                    const trimmed = raw.trim();
+                    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return;
+                    const lower = trimmed.toLowerCase();
+                    if (blockedHints.some(h => lower.includes(h))) return;
+                    if (isUiChrome(el)) return;
+                    const looksLikeContentCdn =
+                      lower.includes('/attachment/') ||
+                      lower.includes('mymyatt') ||
+                      lower.includes('mymypic') ||
+                      lower.includes('imgur') ||
+                      lower.includes('meee') ||
+                      lower.includes('mopix') ||
+                      lower.includes('twimg') ||
+                      lower.includes('dcard');
                     if (w >= 180 || h >= 180 || (w === 0 && looksLikeContentCdn)) {
-                      if (!seen.has(raw)) {
-                        seen.add(raw);
-                        urls.push(raw);
+                      if (!seen.has(trimmed)) {
+                        seen.add(trimmed);
+                        urls.push(trimmed);
                       }
                     }
+                  };
+                  const imgs = Array.from(document.querySelectorAll('img'));
+                  for (const img of imgs) {
+                    const w = img.naturalWidth || 0;
+                    const h = img.naturalHeight || 0;
+                    const raw = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '';
+                    addCandidate(raw, img, w, h);
                   }
-                  const hasCdnImages = urls.some(u => /mymyatt|mymypic|imgur|meee|mopix|twimg|dcard/i.test(u));
-                  const requiresLogin = !hasCdnImages && (bodyText.includes('登入/註冊') || bodyText.includes('您需要登入後才可以'));
+                  const sources = Array.from(document.querySelectorAll('picture source'));
+                  for (const srcEl of sources) {
+                    const srcset = srcEl.getAttribute('srcset') || '';
+                    const firstUrl = srcset.split(',')[0].trim().split(' ')[0];
+                    addCandidate(firstUrl, srcEl, 0, 0);
+                  }
+                  const hasCdnImages = urls.some(u => /\/attachment\/|mymyatt|mymypic|imgur|meee|mopix|twimg|dcard/i.test(u));
+                  const requiresLogin = !hasCdnImages && (bodyText.includes('年滿18歲') || bodyText.includes('沒有權限'));
                   return JSON.stringify({
                     url: location.href,
                     isChallenge: isChallenge,

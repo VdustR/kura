@@ -165,4 +165,39 @@ class JkfSourceTest {
         assertTrue(detail.mediaItems[0].fetchViaBrowser)
         assertEquals("https://cdn1.mymyatt.net/photo1.jpg", detail.mediaItems[0].url)
     }
+
+    @Test
+    fun `fetchPostDetail keeps extensionless jkf attachment urls from BrowserPageFetcher`() = runTest {
+        val fakeFetcher = object : BrowserPageFetcher {
+            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult {
+                return BrowserPageResult.Success(
+                    finalUrl = url,
+                    text = "JKF body",
+                    imageUrls = listOf("https://jkforum.net/attachment/169841208220210"),
+                )
+            }
+        }
+        val browserJkfSource = JkfSource(
+            okHttpClient = OkHttpClient(),
+            mediaResolver = DefaultMediaResolver(),
+            siteId = SiteId.JKF_CLASSIC_BEAUTY,
+            boardId = "1140",
+            boardTitle = "JKF 經典美圖",
+            browserPageFetcher = fakeFetcher,
+        )
+        val summary = PostSummary(
+            id = "799508465007797",
+            siteId = SiteId.JKF_CLASSIC_BEAUTY,
+            boardKey = "1140",
+            title = "Sample",
+            author = "BandJames",
+            url = "https://jkforum.net/p/thread-799508465007797-1-1.html",
+        )
+        val result = browserJkfSource.fetchPostDetail(summary)
+        assertTrue(result is SourceResult.Success)
+        val detail = (result as SourceResult.Success).data
+        assertEquals(1, detail.mediaItems.size)
+        assertTrue(detail.mediaItems[0].fetchViaBrowser)
+        assertEquals("https://jkforum.net/attachment/169841208220210", detail.mediaItems[0].url)
+    }
 }
