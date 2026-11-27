@@ -1,0 +1,793 @@
+package com.vdustr.kura.feature.reader
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.vdustr.kura.core.model.FetchFailure
+import com.vdustr.kura.core.model.MediaItem
+import com.vdustr.kura.core.network.RefererPolicyInterceptor
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val HairlineDivider = Color(0xFF252932)
+
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderScreen(
+    viewModel: ReaderViewModel,
+    onBack: () -> Unit,
+    onOpenInWebView: (url: String, title: String, reason: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val waterfallListState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val mediaItems = uiState.detail?.mediaItems.orEmpty()
+
+    // Keep Gallery scroll position synchronized whenever Gallery is shown or mode/focus changes
+    LaunchedEffect(uiState.galleryMode, uiState.lastFocusedIndex, uiState.activeViewerIndex) {
+        if (mediaItems.isNotEmpty() && uiState.activeViewerIndex == null) {
+            val target = uiState.lastFocusedIndex.coerceIn(0, mediaItems.lastIndex)
+            if (uiState.galleryMode == GalleryMode.WATERFALL) {
+                waterfallListState.scrollToItem(target)
+            } else {
+                gridState.scrollToItem(target)
+            }
+        }
+    }
+
+    SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
+        val sharedTransitionScope = this
+
+        AnimatedVisibility(
+            visible = uiState.activeViewerIndex == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            val galleryVisibilityScope = this
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "返回",
+                                )
+                            }
+                        },
+                        title = {
+                            Column {
+                                Text(
+                                    text = uiState.summary.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (mediaItems.isNotEmpty()) {
+                                    Text(
+                                        text = "${mediaItems.size} 張圖片",
+                                        style = MaterialTheme.typography.labelSmall.merge(
+                                            TextStyle(fontFeatureSettings = "tnum"),
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { viewModel.toggleGalleryMode() }) {
+                                Icon(
+                                    imageVector = if (uiState.galleryMode == GalleryMode.WATERFALL) {
+                                        Icons.Default.GridView
+                                    } else {
+                                        Icons.Default.ViewAgenda
+                                    },
+                                    contentDescription = if (uiState.galleryMode == GalleryMode.WATERFALL) {
+                                        "切換為網格"
+                                    } else {
+                                        "切換為瀑布流"
+                                    },
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    onOpenInWebView(
+                                        uiState.summary.url,
+                                        uiState.summary.siteId.displayName,
+                                        "瀏覽原文章頁面",
+                                    )
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInBrowser,
+                                    contentDescription = "在內建瀏覽器開啟",
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
+                    )
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(innerPadding),
+                ) {
+                    when {
+                        uiState.isLoading && uiState.detail == null -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        uiState.failure != null && uiState.detail == null -> {
+                            val failure = uiState.failure!!
+                            ReaderFailureView(
+                                failure = failure,
+                                onRetry = { viewModel.loadDetail() },
+                                onVerify = { url, reason ->
+                                    onOpenInWebView(url, uiState.summary.siteId.displayName, reason)
+                                },
+                            )
+                        }
+                        mediaItems.isEmpty() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = uiState.detail?.bodyText?.ifBlank { "此文章未包含可解析的圖片" }
+                                        ?: "此文章未包含可解析的圖片",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        uiState.galleryMode == GalleryMode.WATERFALL -> {
+                            WaterfallGallery(
+                                mediaItems = mediaItems,
+                                sourceUrl = uiState.summary.url,
+                                retryNonces = uiState.retryNonces,
+                                listState = waterfallListState,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = galleryVisibilityScope,
+                                onItemClick = { viewModel.openViewer(it) },
+                                onRetryItem = { viewModel.retryMediaItem(it) },
+                            )
+                        }
+                        else -> {
+                            GridGallery(
+                                mediaItems = mediaItems,
+                                sourceUrl = uiState.summary.url,
+                                retryNonces = uiState.retryNonces,
+                                gridState = gridState,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = galleryVisibilityScope,
+                                onItemClick = { viewModel.openViewer(it) },
+                                onRetryItem = { viewModel.retryMediaItem(it) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.activeViewerIndex != null && mediaItems.isNotEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            val viewerVisibilityScope = this
+            val initialPage = (uiState.activeViewerIndex ?: 0).coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
+            FullscreenMediaViewer(
+                mediaItems = mediaItems,
+                initialPage = initialPage,
+                sourceUrl = uiState.summary.url,
+                retryNonces = uiState.retryNonces,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = viewerVisibilityScope,
+                onPageChanged = { viewModel.onViewerPageChanged(it) },
+                onRetryItem = { viewModel.retryMediaItem(it) },
+                onOpenInWebView = {
+                    onOpenInWebView(
+                        uiState.summary.url,
+                        uiState.summary.siteId.displayName,
+                        "瀏覽原文章頁面",
+                    )
+                },
+                onDismiss = { viewModel.dismissViewer() },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun WaterfallGallery(
+    mediaItems: List<MediaItem>,
+    sourceUrl: String,
+    retryNonces: Map<String, Int>,
+    listState: LazyListState,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    onItemClick: (Int) -> Unit,
+    onRetryItem: (String) -> Unit,
+) {
+    LazyColumn(
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        itemsIndexed(
+            items = mediaItems,
+            key = { _, item -> item.id },
+        ) { index, item ->
+            val nonce = retryNonces[item.id] ?: 0
+            val context = LocalContext.current
+            val request = remember(item.url, nonce) {
+                buildMediaRequest(context, item, sourceUrl, nonce)
+            }
+
+            with(sharedTransitionScope) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "media-${item.id}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                        )
+                        .clickable { onItemClick(index) },
+                ) {
+                    key(item.id, nonce) {
+                        SubcomposeAsyncImage(
+                            model = request,
+                            contentDescription = "圖片 ${index + 1}",
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier.fillMaxWidth(),
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 240.dp)
+                                        .background(MaterialTheme.colorScheme.surface),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                }
+                            },
+                            error = {
+                                MediaErrorCard(
+                                    item = item,
+                                    onRetry = { onRetryItem(item.id) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun GridGallery(
+    mediaItems: List<MediaItem>,
+    sourceUrl: String,
+    retryNonces: Map<String, Int>,
+    gridState: LazyGridState,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    onItemClick: (Int) -> Unit,
+    onRetryItem: (String) -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        state = gridState,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(4.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        itemsIndexed(
+            items = mediaItems,
+            key = { _, item -> item.id },
+        ) { index, item ->
+            val nonce = retryNonces[item.id] ?: 0
+            val context = LocalContext.current
+            val request = remember(item.url, nonce) {
+                buildMediaRequest(context, item, sourceUrl, nonce)
+            }
+
+            with(sharedTransitionScope) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.75f)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "media-${item.id}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                        )
+                        .clickable { onItemClick(index) },
+                ) {
+                    key(item.id, nonce) {
+                        SubcomposeAsyncImage(
+                            model = request,
+                            contentDescription = "圖片 ${index + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            loading = {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                }
+                            },
+                            error = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable { onRetryItem(item.id) }
+                                        .padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.BrokenImage,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "重試",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                        )
+                    }
+
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp),
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelSmall.merge(
+                                TextStyle(fontFeatureSettings = "tnum"),
+                            ),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun FullscreenMediaViewer(
+    mediaItems: List<MediaItem>,
+    initialPage: Int,
+    sourceUrl: String,
+    retryNonces: Map<String, Int>,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    onPageChanged: (Int) -> Unit,
+    onRetryItem: (String) -> Unit,
+    onOpenInWebView: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { mediaItems.size })
+    var showChrome by remember { mutableStateOf(true) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        onPageChanged(pagerState.currentPage)
+    }
+
+    BackHandler {
+        onDismiss()
+    }
+
+    val backdropAlpha = (1f - (abs(dragOffsetY) / 600f)).coerceIn(0.2f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = backdropAlpha)),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val item = mediaItems[page]
+            val nonce = retryNonces[item.id] ?: 0
+            val context = LocalContext.current
+            val request = remember(item.url, nonce) {
+                buildMediaRequest(context, item, sourceUrl, nonce)
+            }
+            val zoomableState = rememberZoomableState()
+            val zoomableImageState = rememberZoomableImageState(zoomableState)
+            val isUnzoomed = (zoomableState.zoomFraction ?: 0f) <= 0.02f
+
+            val pageModifier = if (page == pagerState.currentPage) {
+                with(sharedTransitionScope) {
+                    Modifier
+                        .fillMaxSize()
+                        .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                        .sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "media-${item.id}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                        )
+                }
+            } else {
+                Modifier.fillMaxSize()
+            }
+
+            Box(
+                modifier = pageModifier.then(
+                    if (isUnzoomed && page == pagerState.currentPage) {
+                        Modifier.pointerInput(page) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (abs(dragOffsetY) > 160f) {
+                                        onDismiss()
+                                    } else {
+                                        dragOffsetY = 0f
+                                    }
+                                },
+                                onDragCancel = { dragOffsetY = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    dragOffsetY += dragAmount
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                key(item.id, nonce) {
+                    ZoomableAsyncImage(
+                        model = request,
+                        contentDescription = "全螢幕圖片 ${page + 1}",
+                        state = zoomableImageState,
+                        contentScale = ContentScale.Fit,
+                        onClick = { showChrome = !showChrome },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        val currentItem = mediaItems.getOrNull(pagerState.currentPage)
+
+        AnimatedVisibility(
+            visible = showChrome,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "關閉檢視器",
+                        tint = Color.White,
+                    )
+                }
+                Text(
+                    text = "${pagerState.currentPage + 1} / ${mediaItems.size}",
+                    style = MaterialTheme.typography.titleMedium.merge(
+                        TextStyle(fontFeatureSettings = "tnum"),
+                    ),
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onOpenInWebView) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInBrowser,
+                        contentDescription = "在內建瀏覽器開啟",
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+
+        if (currentItem != null) {
+            AnimatedVisibility(
+                visible = showChrome,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val host = remember(currentItem.url) {
+                        Uri.parse(currentItem.url).host ?: currentItem.url
+                    }
+                    Text(
+                        text = host,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF9AA3B2),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    IconButton(onClick = { onRetryItem(currentItem.id) }) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "重新載入圖片",
+                            tint = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaErrorCard(
+    item: MediaItem,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val host = remember(item.url) { Uri.parse(item.url).host ?: "unknown host" }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, HairlineDivider),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "圖片載入失敗",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = host,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(onClick = onRetry) {
+                Text("重試")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderFailureView(
+    failure: FetchFailure,
+    onRetry: () -> Unit,
+    onVerify: (url: String, reason: String) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            when (failure) {
+                is FetchFailure.VerificationRequired -> {
+                    Text(
+                        text = failure.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = { onVerify(failure.verificationUrl, failure.reason) }) {
+                        Text("使用內建瀏覽器驗證")
+                    }
+                }
+                is FetchFailure.HttpError -> {
+                    Text(
+                        text = "HTTP ${failure.statusCode}: ${failure.message}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRetry) { Text("重試") }
+                }
+                is FetchFailure.NetworkError -> {
+                    Text(
+                        text = "網路錯誤：${failure.message}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRetry) { Text("重試") }
+                }
+                is FetchFailure.ParseError -> {
+                    Text(
+                        text = "解析錯誤：${failure.message}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRetry) { Text("重試") }
+                }
+            }
+        }
+    }
+}
+
+private fun buildMediaRequest(
+    context: android.content.Context,
+    item: MediaItem,
+    sourceUrl: String,
+    retryNonce: Int,
+): ImageRequest {
+    val origin = runCatching {
+        val parsed = Uri.parse(sourceUrl)
+        if (parsed.scheme != null && parsed.host != null) {
+            "${parsed.scheme}://${parsed.host}/"
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    return ImageRequest.Builder(context)
+        .data(item.url)
+        .memoryCacheKey(item.url)
+        .placeholderMemoryCacheKey(item.url)
+        .apply {
+            if (retryNonce > 0) {
+                diskCachePolicy(CachePolicy.WRITE_ONLY)
+                memoryCachePolicy(CachePolicy.WRITE_ONLY)
+            }
+        }
+        .httpHeaders(
+            NetworkHeaders.Builder()
+                .set(RefererPolicyInterceptor.HEADER_REFERER_POLICY, item.refererPolicy.name)
+                .apply {
+                    if (origin != null) {
+                        set(RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN, origin)
+                    }
+                }
+                .build(),
+        )
+        .build()
+}
