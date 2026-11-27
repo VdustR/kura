@@ -2,31 +2,26 @@ package com.vdustr.kura
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import com.vdustr.kura.core.model.SiteId
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.network.WebViewVerificationContract
+import com.vdustr.kura.core.network.WebViewVerificationRequest
+import com.vdustr.kura.feature.feed.FeedScreen
+import com.vdustr.kura.feature.feed.FeedViewModel
+import com.vdustr.kura.feature.reader.ReaderScreen
+import com.vdustr.kura.feature.reader.ReaderViewModel
 
 private val KuraDarkColorScheme = darkColorScheme(
     primary = Color(0xFF7AA2F7),
@@ -41,66 +36,77 @@ private val KuraDarkColorScheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+
+        val app = application as KuraApplication
+        val siteSource = app.pttBeautySource
+
         setContent {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
-                KuraPlaceholderScreen()
-            }
-        }
-    }
-}
+                var selectedPost by remember { mutableStateOf<PostSummary?>(null) }
 
-@Composable
-private fun KuraPlaceholderScreen() {
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-        ) {
-            Text(
-                text = "Kura",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "v1 支援站點架構就緒（原型開發中）",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(SiteId.entries) { site ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = site.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = site.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                val feedViewModel: FeedViewModel = viewModel(
+                    factory = FeedViewModel.factory(siteSource),
+                )
+
+                var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
+
+                val verificationLauncher = rememberLauncherForActivityResult(
+                    contract = WebViewVerificationContract(),
+                ) { completed ->
+                    if (completed) {
+                        if (selectedPost != null) {
+                            activeReaderVm?.loadDetail()
+                        } else {
+                            feedViewModel.refresh()
                         }
                     }
+                }
+
+                val currentPost = selectedPost
+                if (currentPost == null) {
+                    FeedScreen(
+                        viewModel = feedViewModel,
+                        onPostClick = { post -> selectedPost = post },
+                        onRequestVerification = { url, siteName, reason ->
+                            verificationLauncher.launch(
+                                WebViewVerificationRequest(
+                                    url = url,
+                                    siteName = siteName,
+                                    reason = reason,
+                                ),
+                            )
+                        },
+                    )
+                } else {
+                    BackHandler {
+                        activeReaderVm = null
+                        selectedPost = null
+                    }
+                    val readerViewModel: ReaderViewModel = viewModel(
+                        key = "reader-${currentPost.id}",
+                        factory = ReaderViewModel.factory(siteSource, currentPost),
+                    )
+                    activeReaderVm = readerViewModel
+                    ReaderScreen(
+                        viewModel = readerViewModel,
+                        onBack = {
+                            activeReaderVm = null
+                            selectedPost = null
+                        },
+                        onOpenInWebView = { url, siteName, reason ->
+                            verificationLauncher.launch(
+                                WebViewVerificationRequest(
+                                    url = url,
+                                    siteName = siteName,
+                                    reason = reason,
+                                ),
+                            )
+                        },
+                    )
                 }
             }
         }

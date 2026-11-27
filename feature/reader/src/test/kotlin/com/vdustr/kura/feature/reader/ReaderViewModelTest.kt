@@ -1,0 +1,82 @@
+package com.vdustr.kura.feature.reader
+
+import com.vdustr.kura.core.model.Board
+import com.vdustr.kura.core.model.MediaItem
+import com.vdustr.kura.core.model.PostDetail
+import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.PostPage
+import com.vdustr.kura.source.api.SiteSource
+import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+private class FakeReaderSiteSource(
+    private val detail: PostDetail,
+) : SiteSource {
+    override val siteId: SiteId = SiteId.PTT_BEAUTY
+    override val defaultBoards: List<Board> = emptyList()
+
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+        return SourceResult.Success(PostPage(emptyList()))
+    }
+
+    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+        return SourceResult.Success(detail)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReaderViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `gallery mode toggle, viewer index sync, and per-item retry nonce work`() = runTest {
+        val summary = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Title", "author", "https://ptt.cc/1")
+        val media = listOf(
+            MediaItem(id = "m0", url = "https://i.imgur.com/a.jpg"),
+            MediaItem(id = "m1", url = "https://i.imgur.com/b.jpg"),
+            MediaItem(id = "m2", url = "https://i.imgur.com/c.jpg"),
+        )
+        val vm = ReaderViewModel(FakeReaderSiteSource(PostDetail(summary, mediaItems = media)), summary)
+        advanceUntilIdle()
+
+        assertEquals(GalleryMode.WATERFALL, vm.uiState.value.galleryMode)
+        vm.toggleGalleryMode()
+        assertEquals(GalleryMode.GRID, vm.uiState.value.galleryMode)
+
+        vm.openViewer(0)
+        assertEquals(0, vm.uiState.value.activeViewerIndex)
+        vm.onViewerPageChanged(2)
+        assertEquals(2, vm.uiState.value.activeViewerIndex)
+        assertEquals(2, vm.uiState.value.lastFocusedIndex)
+
+        vm.dismissViewer()
+        assertNull(vm.uiState.value.activeViewerIndex)
+        assertEquals(2, vm.uiState.value.lastFocusedIndex)
+
+        vm.retryMediaItem("m1")
+        assertEquals(1, vm.uiState.value.retryNonces["m1"])
+    }
+}
