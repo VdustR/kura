@@ -1,0 +1,87 @@
+package com.vdustr.kura.source.dcard
+
+import com.vdustr.kura.core.media.DefaultMediaResolver
+import com.vdustr.kura.core.model.FetchFailure
+import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DcardSexSourceTest {
+
+    @Test
+    fun `fetchBoardPosts parses list and pagination cursor`() = runTest {
+        val fetcher = object : WebViewJsonFetcher {
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
+                return WebViewFetchResult.Success(
+                    """
+                    [
+                      {
+                        "id": 257891234,
+                        "title": "Dcard Sample Post",
+                        "createdAt": "2026-11-26T12:00:00.000Z",
+                        "mediaMeta": [
+                          { "url": "https://i.imgur.com/sample1.jpg", "width": 800, "height": 1200 }
+                        ]
+                      }
+                    ]
+                    """.trimIndent(),
+                )
+            }
+        }
+        val source = DcardSexSource(fetcher, DefaultMediaResolver())
+        val result = source.fetchBoardPosts("sex")
+        assertTrue(result is SourceResult.Success)
+        val page = (result as SourceResult.Success).data
+        assertEquals(1, page.items.size)
+        assertEquals("257891234", page.items[0].id)
+        assertEquals("257891234", page.nextCursor)
+        assertEquals("https://i.imgur.com/sample1.jpg", page.items[0].coverUrl)
+        assertEquals(1, page.items[0].imageCountHint)
+    }
+
+    @Test
+    fun `fetchBoardPosts maps Cloudflare 403 to VerificationRequired`() = runTest {
+        val fetcher = object : WebViewJsonFetcher {
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
+                return WebViewFetchResult.VerificationRequired(403, "Cloudflare")
+            }
+        }
+        val source = DcardSexSource(fetcher, DefaultMediaResolver())
+        val result = source.fetchBoardPosts("sex")
+        assertTrue(result is SourceResult.Failure)
+        val failure = (result as SourceResult.Failure).error
+        assertTrue(failure is FetchFailure.VerificationRequired)
+        assertEquals(SiteId.DCARD_SEX, (failure as FetchFailure.VerificationRequired).siteId)
+    }
+
+    @Test
+    fun `fetchPostDetail resolves mediaMeta items`() = runTest {
+        val fetcher = object : WebViewJsonFetcher {
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
+                return WebViewFetchResult.Success(
+                    """
+                    {
+                      "id": 257891234,
+                      "title": "Dcard Sample Post",
+                      "content": "Hello",
+                      "mediaMeta": [
+                        { "url": "https://i.imgur.com/sample1.jpg", "width": 800, "height": 1200 },
+                        { "url": "https://i.imgur.com/sample2.jpg", "width": 800, "height": 1200 }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            }
+        }
+        val source = DcardSexSource(fetcher, DefaultMediaResolver())
+        val summary = PostSummary("257891234", SiteId.DCARD_SEX, "sex", "Dcard Sample Post", "匿名", "https://www.dcard.tw/f/sex/p/257891234")
+        val result = source.fetchPostDetail(summary)
+        assertTrue(result is SourceResult.Success)
+        val detail = (result as SourceResult.Success).data
+        assertEquals(2, detail.mediaItems.size)
+    }
+}

@@ -20,6 +20,8 @@ import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.source.api.CachingSiteSource
 import com.vdustr.kura.source.api.SiteSource
+import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
+import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
@@ -74,6 +76,12 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
                     siteId = SiteId.JKF_COOL_PHOTO,
                     boardId = "234",
                     boardTitle = "JKF 清涼寫真",
+                ),
+            ),
+            SiteId.DCARD_SEX to CachingSiteSource(
+                delegate = DcardSexSource(
+                    fetcher = AndroidWebViewJsonFetcher(this),
+                    mediaResolver = mediaResolver,
                 ),
             ),
         )
