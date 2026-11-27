@@ -127,17 +127,17 @@ class SmartPrefetcher(
     }
 
     private fun cancelReaderJobs() {
-        synchronized(lock) {
-            readerJobs.values.forEach { it.cancel() }
-            readerJobs.clear()
+        val jobs = synchronized(lock) {
+            readerJobs.values.toList().also { readerJobs.clear() }
         }
+        jobs.forEach { it.cancel() }
     }
 
     private fun cancelFeedJobs() {
-        synchronized(lock) {
-            feedJobs.values.forEach { it.cancel() }
-            feedJobs.clear()
+        val jobs = synchronized(lock) {
+            feedJobs.values.toList().also { feedJobs.clear() }
         }
+        jobs.forEach { it.cancel() }
     }
 
     private fun readerKey(postId: String, mediaId: String): String = "$postId:$mediaId"

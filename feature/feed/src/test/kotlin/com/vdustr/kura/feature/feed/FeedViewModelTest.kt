@@ -128,4 +128,34 @@ class FeedViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.failure is FetchFailure.VerificationRequired)
     }
+
+    @Test
+    fun `switching sites while enrichments are in-flight does not throw ConcurrentModificationException`() = runTest {
+        val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
+        val p2 = PostSummary("2", SiteId.PTT_BEAUTY, "Beauty", "Post 2", "b", "https://ptt.cc/2")
+        val jkfPost = PostSummary("10", SiteId.JKF_CLASSIC_BEAUTY, "1140", "JKF 1", "c", "https://jkforum.net/10")
+
+        val pttSource = FakeFeedSiteSource(
+            pages = mapOf(null to SourceResult.Success(PostPage(listOf(p1, p2)))),
+        )
+        val jkfSource = FakeFeedSiteSource(
+            pages = mapOf(null to SourceResult.Success(PostPage(listOf(jkfPost)))),
+        )
+
+        val vm = FeedViewModel(
+            sources = mapOf(
+                SiteId.PTT_BEAUTY to pttSource,
+                SiteId.JKF_CLASSIC_BEAUTY to jkfSource,
+            ),
+            initialSite = SiteId.PTT_BEAUTY,
+        )
+        advanceUntilIdle()
+
+        vm.onVisiblePostsChanged(listOf("1", "2"))
+        vm.selectSite(SiteId.JKF_CLASSIC_BEAUTY)
+        advanceUntilIdle()
+
+        assertEquals(SiteId.JKF_CLASSIC_BEAUTY, vm.uiState.value.selectedSite)
+        assertEquals(listOf("10"), vm.uiState.value.posts.map { it.id })
+    }
 }
