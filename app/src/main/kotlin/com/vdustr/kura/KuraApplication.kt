@@ -29,7 +29,7 @@ import okhttp3.OkHttpClient
 class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDependenciesProvider {
 
     override val okHttpClient: OkHttpClient by lazy {
-        KuraHttpClientFactory.create()
+        KuraHttpClientFactory.create(context = this)
     }
 
     val mediaResolver by lazy {

@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.vdustr.kura.core.network.KuraHttpClientFactory
@@ -47,7 +50,7 @@ class AndroidWebViewJsonFetcher(
 
                     webView.settings.javaScriptEnabled = true
                     webView.settings.domStorageEnabled = true
-                    webView.settings.userAgentString = KuraHttpClientFactory.KURA_USER_AGENT
+                    webView.settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
 
                     val finished = AtomicBoolean(false)
                     val fetchInjected = AtomicBoolean(false)
@@ -95,6 +98,36 @@ class AndroidWebViewJsonFetcher(
 
                     webView.addJavascriptInterface(bridge, "KuraBridge")
                     webView.webViewClient = object : WebViewClient() {
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            errorResponse: WebResourceResponse?,
+                        ) {
+                            val status = errorResponse?.statusCode ?: return
+                            if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
+                                completeOnce(
+                                    WebViewFetchResult.VerificationRequired(
+                                        statusCode = status,
+                                        reason = "偵測到網站驗證需求 (HTTP $status)",
+                                    ),
+                                )
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                completeOnce(
+                                    WebViewFetchResult.NetworkError(
+                                        error?.description?.toString() ?: "WebView error",
+                                    ),
+                                )
+                            }
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (!fetchInjected.compareAndSet(false, true)) return
                             val escapedApi = JSONObject.quote(apiUrl)
