@@ -1,0 +1,57 @@
+# Target Source Behavior Evidence
+
+This document records verified external-system observations for Kura v1 target sites, obtained via read-only plain HTTP GET probes (no login automation, no anti-bot bypass).
+
+- **Observation Timestamp:** `2026-11-27T15:51:01.717464+08:00`
+- **Probe Script:** `docs/evidence/probes/probe_sources.py`
+- **Command:** `python3 docs/evidence/probes/probe_sources.py`
+- **Client Environment:** macOS Python `urllib.request`, Android Chrome Mobile `User-Agent`, no pre-seeded cookies or session tokens.
+
+---
+
+## 1. PTT Beauty (`https://www.ptt.cc/bbs/Beauty/index.html`)
+
+### Observed Results
+- **Board index (`no-cookie` & `over18=1`):** Both returned `HTTP 200`, `18` article links, previous page link `/bbs/Beauty/index4001.html`.
+- **Image host distribution across first 10 posts:**
+  - `pbs.twimg.com`: 124
+  - `i.meee.com.tw`: 77
+  - `i.mopix.cc`: 39
+  - `i.imgur.com`: 32
+  - `imgur.com`: 2
+- **Referer sensitivity:**
+  - `i.imgur.com`: `HTTP 200 (image/jpeg)` without `Referer`; `HTTP 403` when `Referer: https://www.ptt.cc/` is sent.
+  - `i.meee.com.tw`: `HTTP 200 (image/jpeg)` both with and without `Referer: https://www.ptt.cc/`.
+  - `i.mopix.cc`: `HTTP 200 (image/jpeg)` both with and without `Referer: https://www.ptt.cc/`.
+
+### Established vs Unverified
+- **Established:** Public board list and post HTML are readable via plain HTTP GET; `i.imgur.com` rejects `Referer: https://www.ptt.cc/` with `403`, so `:core:media-resolver` / `:core:network` MUST strip `Referer` for `imgur.com` hosts.
+- **Unverified / Recheck conditions:** `over18=1` gate was not triggered in this run, though PTT may re-enable it; `:source:ptt` should still send `over18=1` and handle `/ask/over18` redirects.
+
+---
+
+## 2. JKF (`https://jkforum.net/`) — 經典美圖 (`1140`) & 清涼寫真 (`234`)
+
+### Observed Results
+- **Frontend architecture:** JKF now serves a **Nuxt 3** SPA + `/api/jkf-forum/v1/` JSON endpoints (legacy `/p/forum.php` returns `HTTP 404`).
+- **Board metadata (`GET /api/jkf-forum/v1/Board/1140` & `234`):** Both return `HTTP 200` JSON (`adultConfirmType: 1`, `isAdult: true`).
+- **Article list (`GET /api/jkf-forum/v1/Article/{boardId}?Paging.Limit=3&Paging.Offset=0`):** Both `1140` and `234` return `HTTP 200` JSON (`articles_returned=3`).
+- **Article detail (`GET /api/jkf-forum/v1/Article/{boardId}/{articleId}`):**
+  - `1140/799508782611835` → `HTTP 403` (`{"code": "403000", "message": "Forbidden."}`)
+  - `234/799680923424125` → `HTTP 403` (`{"code": "403000", "message": "Forbidden."}`)
+
+### Established vs Unverified
+- **Established:** JKF board metadata and article lists are publicly readable via JSON API, while article details on adult boards `1140` and `234` return `HTTP 403` without an authenticated/age-verified session.
+- **Unverified:** Exact detail JSON schema and image attachment URLs/Referer rules once a user completes verification in the in-app WebView (to be verified when implementing `:source:jkf`).
+
+---
+
+## 3. Dcard Sex (`https://www.dcard.tw/f/sex`)
+
+### Observed Results
+- `GET https://www.dcard.tw/f/sex` → `HTTP 403` (`server: cloudflare`)
+- `GET https://www.dcard.tw/service/api/v2/forums/sex/posts?limit=5` → `HTTP 403` (`server: cloudflare`)
+
+### Established vs Unverified
+- **Established:** Direct non-browser HTTP requests are rejected at Cloudflare with `HTTP 403`.
+- **Architectural consequence:** `:source:dcard` MUST rely on user-driven WebView verification and a WebView-backed fetcher / session rather than direct OkHttp calls.
