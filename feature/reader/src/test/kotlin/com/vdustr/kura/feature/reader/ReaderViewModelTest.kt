@@ -1,6 +1,7 @@
 package com.vdustr.kura.feature.reader
 
 import com.vdustr.kura.core.model.Board
+import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -78,5 +80,40 @@ class ReaderViewModelTest {
 
         vm.retryMediaItem("m1")
         assertEquals(1, vm.uiState.value.retryNonces["m1"])
+    }
+
+    @Test
+    fun `reader VerificationRequired transitions to loaded detail after loadDetail retry`() = runTest {
+        var verified = false
+        val summary = PostSummary("1", SiteId.JKF_CLASSIC_BEAUTY, "1140", "JKF Title", "author", "https://jkforum.net/1")
+        val media = listOf(MediaItem(id = "m0", url = "https://i.imgur.com/a.jpg"))
+        val dynamicSource = object : SiteSource {
+            override val siteId: SiteId = SiteId.JKF_CLASSIC_BEAUTY
+            override val defaultBoards: List<Board> = emptyList()
+
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                return SourceResult.Success(PostPage(emptyList()))
+            }
+
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+                return if (!verified) {
+                    SourceResult.Failure(
+                        FetchFailure.VerificationRequired(SiteId.JKF_CLASSIC_BEAUTY, summary.url, "403000"),
+                    )
+                } else {
+                    SourceResult.Success(PostDetail(summary = summary, mediaItems = media))
+                }
+            }
+        }
+
+        val vm = ReaderViewModel(dynamicSource, summary)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.failure is FetchFailure.VerificationRequired)
+
+        verified = true
+        vm.loadDetail()
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.failure)
+        assertEquals(1, vm.uiState.value.detail?.mediaItems?.size)
     }
 }

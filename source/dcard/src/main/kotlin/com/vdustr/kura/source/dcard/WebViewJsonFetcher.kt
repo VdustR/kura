@@ -12,6 +12,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 sealed interface WebViewFetchResult {
@@ -48,11 +49,11 @@ class AndroidWebViewJsonFetcher(
                     webView.settings.domStorageEnabled = true
                     webView.settings.userAgentString = KuraHttpClientFactory.KURA_USER_AGENT
 
-                    var finished = false
+                    val finished = AtomicBoolean(false)
+                    val fetchInjected = AtomicBoolean(false)
                     fun completeOnce(value: WebViewFetchResult) {
-                        if (!finished && cont.isActive) {
-                            finished = true
-                            webView.destroy()
+                        if (finished.compareAndSet(false, true) && cont.isActive) {
+                            webView.post { webView.destroy() }
                             cont.resume(value)
                         }
                     }
@@ -95,6 +96,7 @@ class AndroidWebViewJsonFetcher(
                     webView.addJavascriptInterface(bridge, "KuraBridge")
                     webView.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            if (!fetchInjected.compareAndSet(false, true)) return
                             val escapedApi = JSONObject.quote(apiUrl)
                             val js = """
                                 (async function() {
@@ -112,7 +114,9 @@ class AndroidWebViewJsonFetcher(
                     }
 
                     cont.invokeOnCancellation {
-                        webView.destroy()
+                        if (finished.compareAndSet(false, true)) {
+                            webView.post { webView.destroy() }
+                        }
                     }
                     webView.loadUrl(pageUrl)
                 }
