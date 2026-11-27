@@ -19,8 +19,8 @@ import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
-import com.vdustr.kura.source.api.CachingSiteSource
 import com.vdustr.kura.source.api.SiteSource
+import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.jkf.JkfSource
@@ -56,20 +56,16 @@ class KuraApplication :
         AndroidWebViewBrowserFetcher(this)
     }
 
-    val pttBeautySource: SiteSource by lazy {
-        CachingSiteSource(
-            delegate = PttBeautySource(
-                okHttpClient = okHttpClient,
-                mediaResolver = mediaResolver,
-            ),
-        )
-    }
-
-    val siteSources: Map<SiteId, SiteSource> by lazy {
-        mapOf(
-            SiteId.PTT_BEAUTY to pttBeautySource,
-            SiteId.JKF_CLASSIC_BEAUTY to CachingSiteSource(
-                delegate = JkfSource(
+    val sourceRegistry: SourceRegistry by lazy {
+        SourceRegistry.build {
+            register(
+                PttBeautySource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                JkfSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                     siteId = SiteId.JKF_CLASSIC_BEAUTY,
@@ -77,9 +73,9 @@ class KuraApplication :
                     boardTitle = "JKF 經典美圖",
                     browserPageFetcher = webViewBrowserFetcher,
                 ),
-            ),
-            SiteId.JKF_COOL_PHOTO to CachingSiteSource(
-                delegate = JkfSource(
+            )
+            register(
+                JkfSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                     siteId = SiteId.JKF_COOL_PHOTO,
@@ -87,15 +83,18 @@ class KuraApplication :
                     boardTitle = "JKF 清涼寫真",
                     browserPageFetcher = webViewBrowserFetcher,
                 ),
-            ),
-            SiteId.DCARD_SEX to CachingSiteSource(
-                delegate = DcardSexSource(
-                    fetcher = AndroidWebViewJsonFetcher(this),
+            )
+            register(
+                DcardSexSource(
+                    fetcher = AndroidWebViewJsonFetcher(this@KuraApplication),
                     mediaResolver = mediaResolver,
                 ),
-            ),
-        )
+            )
+        }
     }
+
+    val siteSources: Map<SiteId, SiteSource>
+        get() = sourceRegistry.byId
 
     val imageLoader: ImageLoader by lazy {
         ImageLoader.Builder(this)

@@ -9,6 +9,10 @@ enum class SiteId(val displayName: String) {
     JKF_CLASSIC_BEAUTY("JKF 經典美圖"),
     JKF_COOL_PHOTO("JKF 清涼寫真"),
     DCARD_SEX("Dcard 西斯"),
+    EVERIA("Everia"),
+    BUONDUA("Buondua"),
+    V2PH("v2ph"),
+    COSPLAYTELE("CosplayTele"),
 }
 
 @Serializable

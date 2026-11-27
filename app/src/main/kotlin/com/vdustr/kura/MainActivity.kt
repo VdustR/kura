@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                         }
                         BackHandler(onBack = backAction)
 
-                        val readerSource = siteSources[screen.summary.siteId] ?: app.pttBeautySource
+                        val readerSource = siteSources[screen.summary.siteId] ?: siteSources.values.first()
                         val readerViewModel: ReaderViewModel = viewModel(
                             key = "reader-${screen.summary.id}-${screen.offlineDetail != null}",
                             factory = ReaderViewModel.factory(
