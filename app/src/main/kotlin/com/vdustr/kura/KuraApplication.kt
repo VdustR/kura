@@ -14,6 +14,7 @@ import com.vdustr.kura.core.download.PostDownloadManager
 import com.vdustr.kura.core.download.VaultStorage
 import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.core.network.AndroidWebViewBrowserFetcher
 import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
@@ -48,6 +49,10 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
         PostDownloadManager(this, database, vaultStorage)
     }
 
+    val webViewBrowserFetcher: AndroidWebViewBrowserFetcher by lazy {
+        AndroidWebViewBrowserFetcher(this)
+    }
+
     val pttBeautySource: SiteSource by lazy {
         CachingSiteSource(
             delegate = PttBeautySource(
@@ -67,6 +72,7 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
                     siteId = SiteId.JKF_CLASSIC_BEAUTY,
                     boardId = "1140",
                     boardTitle = "JKF 經典美圖",
+                    browserPageFetcher = webViewBrowserFetcher,
                 ),
             ),
             SiteId.JKF_COOL_PHOTO to CachingSiteSource(
@@ -76,6 +82,7 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
                     siteId = SiteId.JKF_COOL_PHOTO,
                     boardId = "234",
                     boardTitle = "JKF 清涼寫真",
+                    browserPageFetcher = webViewBrowserFetcher,
                 ),
             ),
             SiteId.DCARD_SEX to CachingSiteSource(
@@ -90,6 +97,7 @@ class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDep
     val imageLoader: ImageLoader by lazy {
         ImageLoader.Builder(this)
             .components {
+                add(WebViewCoilFetcherFactory(webViewBrowserFetcher))
                 add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
             }
             .memoryCache {

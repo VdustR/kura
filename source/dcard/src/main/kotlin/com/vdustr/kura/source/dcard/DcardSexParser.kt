@@ -67,6 +67,7 @@ internal object DcardSexParser {
                     resolved.copy(
                         id = "${summary.id}-${mediaItems.size}",
                         thumbnailUrl = meta.thumbnail,
+                        fetchViaBrowser = true,
                         width = meta.width,
                         height = meta.height,
                     ),
