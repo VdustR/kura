@@ -265,8 +265,9 @@ class FeedViewModel(
     }
 
     private fun cancelAllEnrichments() {
-        enrichmentJobs.values.forEach { it.cancel() }
+        val jobs = enrichmentJobs.values.toList()
         enrichmentJobs.clear()
+        jobs.forEach { it.cancel() }
     }
 
     companion object {
