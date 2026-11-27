@@ -92,7 +92,11 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.MediaItem
+import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.RefererPolicyInterceptor
+import com.vdustr.kura.core.prefetch.NoOpVaultMediaLocator
+import com.vdustr.kura.core.prefetch.SmartPrefetcher
+import com.vdustr.kura.core.prefetch.VaultMediaLocator
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
@@ -108,11 +112,26 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenInWebView: (url: String, title: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
+    smartPrefetcher: SmartPrefetcher? = null,
+    vaultMediaLocator: VaultMediaLocator = NoOpVaultMediaLocator,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val waterfallListState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val mediaItems = uiState.detail?.mediaItems.orEmpty()
+
+    LaunchedEffect(uiState.lastFocusedIndex, mediaItems.size) {
+        if (mediaItems.isNotEmpty()) {
+            smartPrefetcher?.prefetchReaderWindow(
+                scope = this,
+                siteId = uiState.summary.siteId,
+                postId = uiState.summary.id,
+                currentIndex = uiState.lastFocusedIndex,
+                items = mediaItems,
+                sourceOrigin = uiState.summary.url,
+            )
+        }
+    }
 
     // Keep Gallery scroll position synchronized whenever Gallery is shown or mode/focus changes
     LaunchedEffect(uiState.galleryMode, uiState.lastFocusedIndex, uiState.activeViewerIndex) {
@@ -245,8 +264,11 @@ fun ReaderScreen(
                         uiState.galleryMode == GalleryMode.WATERFALL -> {
                             WaterfallGallery(
                                 mediaItems = mediaItems,
+                                siteId = uiState.summary.siteId,
+                                postId = uiState.summary.id,
                                 sourceUrl = uiState.summary.url,
                                 retryNonces = uiState.retryNonces,
+                                vaultMediaLocator = vaultMediaLocator,
                                 listState = waterfallListState,
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = galleryVisibilityScope,
@@ -257,8 +279,11 @@ fun ReaderScreen(
                         else -> {
                             GridGallery(
                                 mediaItems = mediaItems,
+                                siteId = uiState.summary.siteId,
+                                postId = uiState.summary.id,
                                 sourceUrl = uiState.summary.url,
                                 retryNonces = uiState.retryNonces,
+                                vaultMediaLocator = vaultMediaLocator,
                                 gridState = gridState,
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = galleryVisibilityScope,
@@ -281,8 +306,11 @@ fun ReaderScreen(
             FullscreenMediaViewer(
                 mediaItems = mediaItems,
                 initialPage = initialPage,
+                siteId = uiState.summary.siteId,
+                postId = uiState.summary.id,
                 sourceUrl = uiState.summary.url,
                 retryNonces = uiState.retryNonces,
+                vaultMediaLocator = vaultMediaLocator,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = viewerVisibilityScope,
                 onPageChanged = { viewModel.onViewerPageChanged(it) },
@@ -304,8 +332,11 @@ fun ReaderScreen(
 @Composable
 private fun WaterfallGallery(
     mediaItems: List<MediaItem>,
+    siteId: SiteId,
+    postId: String,
     sourceUrl: String,
     retryNonces: Map<String, Int>,
+    vaultMediaLocator: VaultMediaLocator,
     listState: LazyListState,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -325,7 +356,7 @@ private fun WaterfallGallery(
             val nonce = retryNonces[item.id] ?: 0
             val context = LocalContext.current
             val request = remember(item.url, nonce) {
-                buildMediaRequest(context, item, sourceUrl, nonce)
+                buildMediaRequest(context, item, siteId, postId, sourceUrl, nonce, vaultMediaLocator)
             }
 
             with(sharedTransitionScope) {
@@ -376,8 +407,11 @@ private fun WaterfallGallery(
 @Composable
 private fun GridGallery(
     mediaItems: List<MediaItem>,
+    siteId: SiteId,
+    postId: String,
     sourceUrl: String,
     retryNonces: Map<String, Int>,
+    vaultMediaLocator: VaultMediaLocator,
     gridState: LazyGridState,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -399,7 +433,7 @@ private fun GridGallery(
             val nonce = retryNonces[item.id] ?: 0
             val context = LocalContext.current
             val request = remember(item.url, nonce) {
-                buildMediaRequest(context, item, sourceUrl, nonce)
+                buildMediaRequest(context, item, siteId, postId, sourceUrl, nonce, vaultMediaLocator)
             }
 
             with(sharedTransitionScope) {
@@ -481,8 +515,11 @@ private fun GridGallery(
 private fun FullscreenMediaViewer(
     mediaItems: List<MediaItem>,
     initialPage: Int,
+    siteId: SiteId,
+    postId: String,
     sourceUrl: String,
     retryNonces: Map<String, Int>,
+    vaultMediaLocator: VaultMediaLocator,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onPageChanged: (Int) -> Unit,
@@ -517,7 +554,7 @@ private fun FullscreenMediaViewer(
             val nonce = retryNonces[item.id] ?: 0
             val context = LocalContext.current
             val request = remember(item.url, nonce) {
-                buildMediaRequest(context, item, sourceUrl, nonce)
+                buildMediaRequest(context, item, siteId, postId, sourceUrl, nonce, vaultMediaLocator)
             }
             val zoomableState = rememberZoomableState()
             val zoomableImageState = rememberZoomableImageState(zoomableState)
@@ -757,9 +794,21 @@ private fun ReaderFailureView(
 private fun buildMediaRequest(
     context: android.content.Context,
     item: MediaItem,
+    siteId: SiteId,
+    postId: String,
     sourceUrl: String,
     retryNonce: Int,
+    vaultMediaLocator: VaultMediaLocator,
 ): ImageRequest {
+    val localFile = vaultMediaLocator.findLocalMediaFile(siteId, postId, item.id)
+    if (localFile != null) {
+        return ImageRequest.Builder(context)
+            .data(localFile)
+            .memoryCacheKey(item.url)
+            .placeholderMemoryCacheKey(item.url)
+            .build()
+    }
+
     val origin = runCatching {
         val parsed = Uri.parse(sourceUrl)
         if (parsed.scheme != null && parsed.host != null) {

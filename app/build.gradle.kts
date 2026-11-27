@@ -46,6 +46,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:media-resolver"))
     implementation(project(":core:network"))
+    implementation(project(":core:prefetch"))
     implementation(project(":source:api"))
     implementation(project(":source:ptt"))
     implementation(project(":feature:feed"))
