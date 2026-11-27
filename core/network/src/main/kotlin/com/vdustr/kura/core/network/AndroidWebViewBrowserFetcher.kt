@@ -51,17 +51,22 @@ class AndroidWebViewBrowserFetcher(
                 val webView = createConfiguredWebView()
                 val finished = AtomicBoolean(false)
                 val pollingStarted = AtomicBoolean(false)
+                var pollingJob: kotlinx.coroutines.Job? = null
 
                 fun completeOnce(value: BrowserPageResult) {
                     if (finished.compareAndSet(false, true) && cont.isActive) {
-                        mainHandler.post { webView.destroy() }
+                        pollingJob?.cancel()
+                        mainHandler.post {
+                            webView.stopLoading()
+                            webView.destroy()
+                        }
                         cont.resume(value)
                     }
                 }
 
                 fun startPolling(initialDelayMs: Long = 0L) {
                     if (!pollingStarted.compareAndSet(false, true)) return
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                    pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
                         if (initialDelayMs > 0L) delay(initialDelayMs)
                         var lastCount = -1
                         var settledRounds = 0
@@ -194,7 +199,11 @@ class AndroidWebViewBrowserFetcher(
 
                 cont.invokeOnCancellation {
                     if (finished.compareAndSet(false, true)) {
-                        mainHandler.post { webView.destroy() }
+                        pollingJob?.cancel()
+                        mainHandler.post {
+                            webView.stopLoading()
+                            webView.destroy()
+                        }
                     }
                 }
                 webView.loadUrl(url)
@@ -221,7 +230,10 @@ class AndroidWebViewBrowserFetcher(
 
                     fun completeOnce(value: BrowserImageResult) {
                         if (finished.compareAndSet(false, true) && cont.isActive) {
-                            mainHandler.post { webView.destroy() }
+                            mainHandler.post {
+                                webView.stopLoading()
+                                webView.destroy()
+                            }
                             cont.resume(value)
                         }
                     }
@@ -313,7 +325,10 @@ class AndroidWebViewBrowserFetcher(
 
                     cont.invokeOnCancellation {
                         if (finished.compareAndSet(false, true)) {
-                            mainHandler.post { webView.destroy() }
+                            mainHandler.post {
+                                webView.stopLoading()
+                                webView.destroy()
+                            }
                         }
                     }
 
