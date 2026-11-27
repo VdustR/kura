@@ -10,6 +10,9 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.network.KuraHttpClientFactory
+import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
+import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
+import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.source.api.CachingSiteSource
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.ptt.PttBeautySource
@@ -34,22 +37,31 @@ class KuraApplication : Application(), SingletonImageLoader.Factory {
         )
     }
 
-    override fun newImageLoader(context: PlatformContext): ImageLoader {
-        return ImageLoader.Builder(context)
+    val imageLoader: ImageLoader by lazy {
+        ImageLoader.Builder(this)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.22)
+                    .maxSizePercent(this, 0.22)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("kura_image_cache"))
+                    .directory(cacheDir.resolve("kura_image_cache"))
                     .maxSizeBytes(512L * 1024 * 1024)
                     .build()
             }
             .build()
     }
+
+    val smartPrefetcher: SmartPrefetcher by lazy {
+        SmartPrefetcher(
+            mediaTarget = CoilMediaPrefetchTarget(this, imageLoader),
+            policyChecker = AndroidNetworkPolicyChecker(this),
+        )
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader
 }

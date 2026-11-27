@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     activeReaderVm = readerViewModel
                     ReaderScreen(
                         viewModel = readerViewModel,
+                        smartPrefetcher = app.smartPrefetcher,
                         onBack = {
                             activeReaderVm = null
                             selectedPost = null
