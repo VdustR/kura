@@ -7,6 +7,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import com.vdustr.kura.core.model.BrowserImageRequest
 import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.network.RefererPolicyInterceptor
 
@@ -31,8 +32,14 @@ class CoilMediaPrefetchTarget(
             }.getOrNull()
         }
 
+        val dataModel: Any = if (item.fetchViaBrowser) {
+            BrowserImageRequest(url = item.url, refererUrl = sourceOrigin)
+        } else {
+            item.url
+        }
+
         val request = ImageRequest.Builder(context)
-            .data(item.url)
+            .data(dataModel)
             .memoryCacheKey(item.url)
             .diskCacheKey(item.url)
             .memoryCachePolicy(CachePolicy.DISABLED) // Warm L2 Disk Cache without evicting visible L1 bitmaps

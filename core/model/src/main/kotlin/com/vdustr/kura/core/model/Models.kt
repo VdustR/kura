@@ -45,8 +45,15 @@ data class MediaItem(
     val thumbnailUrl: String? = null,
     val type: MediaType = MediaType.IMAGE,
     val refererPolicy: RefererPolicy = RefererPolicy.NONE,
+    val fetchViaBrowser: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
+)
+
+@Serializable
+data class BrowserImageRequest(
+    val url: String,
+    val refererUrl: String? = null,
 )
 
 @Serializable

@@ -91,6 +91,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import com.vdustr.kura.core.model.BrowserImageRequest
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
@@ -836,10 +837,17 @@ private fun buildMediaRequest(
         }
     }.getOrNull()
 
+    val dataModel: Any = if (item.fetchViaBrowser) {
+        BrowserImageRequest(url = item.url, refererUrl = sourceUrl)
+    } else {
+        item.url
+    }
+
     return ImageRequest.Builder(context)
-        .data(item.url)
+        .data(dataModel)
         .memoryCacheKey(item.url)
         .placeholderMemoryCacheKey(item.url)
+        .diskCacheKey(item.url)
         .apply {
             if (retryNonce > 0) {
                 diskCachePolicy(CachePolicy.WRITE_ONLY)

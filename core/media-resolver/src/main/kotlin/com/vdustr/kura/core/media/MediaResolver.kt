@@ -59,9 +59,11 @@ class DefaultMediaResolver : MediaResolver {
             )
         }
 
-        // Known direct image hosts observed on PTT Beauty (source-probes.md).
+        // Known direct image hosts observed across PTT, JKF, and Dcard.
         val isDirectImageExt = IMAGE_EXTENSIONS.any { lowerPath.endsWith(it) }
-        val isKnownImageHost = host in DIRECT_IMAGE_HOSTS
+        val isKnownImageHost = host in DIRECT_IMAGE_HOSTS ||
+            host.endsWith(".mymyatt.net") ||
+            host.endsWith(".mymypic.net")
         val isTwitterMedia = host == "pbs.twimg.com" && lowerPath.startsWith("/media/")
 
         if (isDirectImageExt || isKnownImageHost || isTwitterMedia) {
@@ -83,6 +85,8 @@ class DefaultMediaResolver : MediaResolver {
             "i.mopix.cc",
             "i.ibb.co",
             "i.postimg.cc",
+            "i.urusai.cc",
+            "megapx-assets.dcard.tw",
         )
     }
 }

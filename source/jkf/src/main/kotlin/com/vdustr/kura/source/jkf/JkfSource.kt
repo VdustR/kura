@@ -7,6 +7,8 @@ import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.BrowserPageFetcher
+import com.vdustr.kura.source.api.BrowserPageResult
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
@@ -26,6 +28,7 @@ class JkfSource(
     private val boardId: String,
     private val boardTitle: String,
     private val baseUrl: String = "https://jkforum.net",
+    private val browserPageFetcher: BrowserPageFetcher? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : SiteSource {
 
@@ -103,83 +106,140 @@ class JkfSource(
 
     override suspend fun fetchPostDetail(
         summary: PostSummary,
-    ): SourceResult<PostDetail> = withContext(ioDispatcher) {
+    ): SourceResult<PostDetail> {
         val activeBoard = summary.boardKey.ifBlank { boardId }
-        val apiUrl = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard/${summary.id}"
         val webUrl = "${baseUrl.trimEnd('/')}/p/thread-${summary.id}-1-1.html"
 
-        try {
-            val request = Request.Builder()
-                .url(apiUrl)
-                .header("Accept", "application/json")
-                .build()
-
-            okHttpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
-                    return@withContext SourceResult.Failure(
-                        FetchFailure.VerificationRequired(
-                            siteId = siteId,
-                            verificationUrl = webUrl,
-                            reason = "$boardTitle 需要透過內建瀏覽器完成驗證後才能檢視文章內容",
-                        ),
-                    )
-                }
-                if (!response.isSuccessful) {
-                    return@withContext SourceResult.Failure(
-                        FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
-                    )
-                }
-
-                val parsed = json.decodeFromString<JkfDetailResponse>(body)
-                val article = parsed.content?.article
-                    ?: return@withContext SourceResult.Failure(FetchFailure.ParseError("Missing JKF article payload"))
-
-                val candidates = mutableListOf<String>()
-                if (article.content.isNotBlank()) {
-                    val doc = Jsoup.parse(article.content, baseUrl)
-                    for (el in doc.select("img[src], a[href]")) {
-                        val raw = if (el.tagName().equals("img", ignoreCase = true)) {
-                            el.attr("src")
-                        } else {
-                            el.attr("href")
-                        }.trim()
-                        if (raw.startsWith("http://") || raw.startsWith("https://")) {
-                            candidates.add(raw)
-                        }
-                    }
-                }
-                for (media in article.medias) {
-                    if (media.source.startsWith("http://") || media.source.startsWith("https://")) {
-                        candidates.add(media.source)
-                    }
-                }
-
-                val seen = LinkedHashSet<String>()
-                val mediaItems = mutableListOf<MediaItem>()
-                for ((idx, rawUrl) in candidates.withIndex()) {
-                    val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
-                    if (seen.add(resolved.url)) {
-                        mediaItems.add(resolved.copy(id = "${summary.id}-${mediaItems.size}"))
-                    }
-                }
-
-                val cleanText = Jsoup.parse(article.content).text().trim()
-                SourceResult.Success(
-                    PostDetail(
-                        summary = summary.copy(
-                            coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
-                            imageCountHint = article.imageCount ?: mediaItems.size,
-                        ),
-                        bodyText = cleanText,
-                        mediaItems = mediaItems,
+        if (browserPageFetcher != null) {
+            return when (val page = browserPageFetcher.extractRenderedPage(webUrl)) {
+                is BrowserPageResult.VerificationRequired -> SourceResult.Failure(
+                    FetchFailure.VerificationRequired(
+                        siteId = siteId,
+                        verificationUrl = webUrl,
+                        reason = page.reason,
                     ),
                 )
+                is BrowserPageResult.Error -> SourceResult.Failure(
+                    FetchFailure.NetworkError(page.message),
+                )
+                is BrowserPageResult.Success -> {
+                    val seen = LinkedHashSet<String>()
+                    val mediaItems = mutableListOf<MediaItem>()
+                    for ((idx, rawUrl) in page.imageUrls.withIndex()) {
+                        val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
+                        if (seen.add(resolved.url)) {
+                            mediaItems.add(
+                                resolved.copy(
+                                    id = "${summary.id}-${mediaItems.size}",
+                                    fetchViaBrowser = true,
+                                ),
+                            )
+                        }
+                    }
+                    if (mediaItems.isEmpty()) {
+                        SourceResult.Failure(
+                            FetchFailure.VerificationRequired(
+                                siteId = siteId,
+                                verificationUrl = webUrl,
+                                reason = "$boardTitle 需要透過內建瀏覽器完成驗證後才能檢視圖片",
+                            ),
+                        )
+                    } else {
+                        SourceResult.Success(
+                            PostDetail(
+                                summary = summary.copy(
+                                    coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                                    imageCountHint = summary.imageCountHint ?: mediaItems.size,
+                                ),
+                                bodyText = page.text,
+                                mediaItems = mediaItems,
+                            ),
+                        )
+                    }
+                }
             }
-        } catch (e: IOException) {
-            SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
-        } catch (e: Exception) {
-            SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
+        }
+
+        return withContext(ioDispatcher) {
+            val apiUrl = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard/${summary.id}"
+            try {
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/json")
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
+                        return@withContext SourceResult.Failure(
+                            FetchFailure.VerificationRequired(
+                                siteId = siteId,
+                                verificationUrl = webUrl,
+                                reason = "$boardTitle 需要透過內建瀏覽器完成驗證後才能檢視文章內容",
+                            ),
+                        )
+                    }
+                    if (!response.isSuccessful) {
+                        return@withContext SourceResult.Failure(
+                            FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
+                        )
+                    }
+
+                    val parsed = json.decodeFromString<JkfDetailResponse>(body)
+                    val article = parsed.content?.article
+                        ?: return@withContext SourceResult.Failure(FetchFailure.ParseError("Missing JKF article payload"))
+
+                    val candidates = mutableListOf<String>()
+                    if (article.content.isNotBlank()) {
+                        val doc = Jsoup.parse(article.content, baseUrl)
+                        for (el in doc.select("img[src], a[href]")) {
+                            val raw = if (el.tagName().equals("img", ignoreCase = true)) {
+                                el.attr("src")
+                            } else {
+                                el.attr("href")
+                            }.trim()
+                            if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                                candidates.add(raw)
+                            }
+                        }
+                    }
+                    for (media in article.medias) {
+                        if (media.source.startsWith("http://") || media.source.startsWith("https://")) {
+                            candidates.add(media.source)
+                        }
+                    }
+
+                    val seen = LinkedHashSet<String>()
+                    val mediaItems = mutableListOf<MediaItem>()
+                    for ((idx, rawUrl) in candidates.withIndex()) {
+                        val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
+                        if (seen.add(resolved.url)) {
+                            mediaItems.add(
+                                resolved.copy(
+                                    id = "${summary.id}-${mediaItems.size}",
+                                    fetchViaBrowser = true,
+                                ),
+                            )
+                        }
+                    }
+
+                    val cleanText = Jsoup.parse(article.content).text().trim()
+                    SourceResult.Success(
+                        PostDetail(
+                            summary = summary.copy(
+                                coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                                imageCountHint = article.imageCount ?: mediaItems.size,
+                            ),
+                            bodyText = cleanText,
+                            mediaItems = mediaItems,
+                        ),
+                    )
+                }
+            } catch (e: IOException) {
+                SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
+            } catch (e: Exception) {
+                SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
+            }
         }
     }
 
