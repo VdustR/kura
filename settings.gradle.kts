@@ -25,4 +25,5 @@ rootProject.name = "kura"
 include(":app")
 include(":core:model")
 include(":core:media-resolver")
+include(":core:network")
 include(":source:api")

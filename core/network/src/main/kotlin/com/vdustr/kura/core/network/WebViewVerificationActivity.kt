@@ -1,0 +1,263 @@
+package com.vdustr.kura.core.network
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+
+data class WebViewVerificationRequest(
+    val url: String,
+    val siteName: String,
+    val reason: String,
+)
+
+class WebViewVerificationContract : ActivityResultContract<WebViewVerificationRequest, Boolean>() {
+    override fun createIntent(context: Context, input: WebViewVerificationRequest): Intent {
+        return Intent(context, WebViewVerificationActivity::class.java).apply {
+            putExtra(EXTRA_URL, input.url)
+            putExtra(EXTRA_SITE_NAME, input.siteName)
+            putExtra(EXTRA_REASON, input.reason)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Boolean {
+        return resultCode == Activity.RESULT_OK
+    }
+
+    companion object {
+        const val EXTRA_URL = "extra_url"
+        const val EXTRA_SITE_NAME = "extra_site_name"
+        const val EXTRA_REASON = "extra_reason"
+    }
+}
+
+private val VerificationDarkScheme = darkColorScheme(
+    primary = Color(0xFF7AA2F7),
+    background = Color(0xFF0B0C0E),
+    surface = Color(0xFF14161A),
+    onBackground = Color(0xFFF2F4F8),
+    onSurface = Color(0xFFF2F4F8),
+    onSurfaceVariant = Color(0xFF9AA3B2),
+)
+
+/**
+ * In-app WebView for user-driven verification (18+ age gates, Cloudflare clearance, or manual login).
+ * Shares [CookieManager] with [AndroidCookieJar]; never automates credentials or bypasses checks.
+ */
+class WebViewVerificationActivity : ComponentActivity() {
+
+    private var webViewRef: WebView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val initialUrl = intent.getStringExtra(WebViewVerificationContract.EXTRA_URL).orEmpty()
+        val siteName = intent.getStringExtra(WebViewVerificationContract.EXTRA_SITE_NAME) ?: "網站驗證"
+        val reason = intent.getStringExtra(WebViewVerificationContract.EXTRA_REASON)
+            ?: "請在瀏覽器中完成驗證後點擊「完成驗證」"
+
+        setContent {
+            MaterialTheme(colorScheme = VerificationDarkScheme) {
+                VerificationScreen(
+                    initialUrl = initialUrl,
+                    siteName = siteName,
+                    reason = reason,
+                    onWebViewCreated = { webViewRef = it },
+                    onReload = { webViewRef?.reload() },
+                    onCancel = {
+                        setResult(RESULT_CANCELED)
+                        finish()
+                    },
+                    onComplete = {
+                        CookieManager.getInstance().flush()
+                        setResult(RESULT_OK)
+                        finish()
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        webViewRef?.destroy()
+        webViewRef = null
+        super.onDestroy()
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun VerificationScreen(
+    initialUrl: String,
+    siteName: String,
+    reason: String,
+    onWebViewCreated: (WebView) -> Unit,
+    onReload: () -> Unit,
+    onCancel: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    var isLoading by remember { mutableStateOf(true) }
+    var currentUrl by remember { mutableStateOf(initialUrl) }
+    var progress by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(onClick = onCancel) {
+                        Text("取消")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = siteName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(onClick = onReload) {
+                        Text("重整")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onComplete,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    ) {
+                        Text("完成驗證")
+                    }
+                }
+                Text(
+                    text = currentUrl,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+
+        if (isLoading && progress < 100) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            factory = { context ->
+                WebView(context).apply {
+                    val cookieManager = CookieManager.getInstance()
+                    cookieManager.setAcceptCookie(true)
+                    cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.userAgentString = KuraHttpClientFactory.KURA_USER_AGENT
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            progress = newProgress
+                            isLoading = newProgress < 100
+                        }
+                    }
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): Boolean {
+                            val scheme = request?.url?.scheme?.lowercase()
+                            return scheme != "http" && scheme != "https"
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            if (url != null) {
+                                currentUrl = url
+                            }
+                            isLoading = false
+                            CookieManager.getInstance().flush()
+                        }
+                    }
+
+                    onWebViewCreated(this)
+                    if (initialUrl.isNotBlank()) {
+                        loadUrl(initialUrl)
+                    }
+                }
+            },
+        )
+    }
+}
