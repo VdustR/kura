@@ -9,11 +9,19 @@ import java.net.URI
  * Normalizes raw media URLs found across forum posts into fetchable [MediaItem]s
  * with host-specific Referer policies.
  */
+/**
+ * Pluggable rule allowing individual site modules to contribute host/CDN URL normalization
+ * without modifying [DefaultMediaResolver].
+ */
+fun interface MediaUrlRule {
+    fun resolve(uri: URI, rawUrl: String, index: Int): MediaItem?
+}
+
 interface MediaResolver {
     suspend fun resolve(rawUrl: String, index: Int): MediaItem?
 }
 
-class DefaultMediaResolver : MediaResolver {
+class DefaultMediaResolver(private val extraRules: List<MediaUrlRule> = emptyList()) : MediaResolver {
 
     override suspend fun resolve(rawUrl: String, index: Int): MediaItem? {
         val trimmed = rawUrl.trim()
@@ -75,6 +83,10 @@ class DefaultMediaResolver : MediaResolver {
                 type = if (lowerPath.endsWith(".mp4")) MediaType.ANIMATED_VIDEO else MediaType.IMAGE,
                 refererPolicy = RefererPolicy.NONE,
             )
+        }
+
+        for (rule in extraRules) {
+            rule.resolve(uri = uri, rawUrl = trimmed, index = index)?.let { return it }
         }
 
         return null

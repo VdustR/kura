@@ -54,6 +54,31 @@ class DefaultMediaResolverTest {
     }
 
     @Test
+    fun `extraRules resolve custom host patterns without editing DefaultMediaResolver`() = runTest {
+        val customResolver =
+            DefaultMediaResolver(
+                extraRules =
+                listOf(
+                    MediaUrlRule { uri, rawUrl, index ->
+                        if (uri.host == "img.example.org" && uri.path.orEmpty().startsWith("/p/")) {
+                            com.vdustr.kura.core.model.MediaItem(
+                                id = "custom-$index",
+                                url = rawUrl,
+                            )
+                        } else {
+                            null
+                        }
+                    },
+                ),
+            )
+
+        val resolved = customResolver.resolve("https://img.example.org/p/12345", 2)
+        assertNotNull(resolved)
+        assertEquals("custom-2", resolved!!.id)
+        assertEquals("https://img.example.org/p/12345", resolved.url)
+    }
+
+    @Test
     fun `non media url returns null`() = runTest {
         assertNull(resolver.resolve("https://www.ptt.cc/bbs/Beauty/index.html", 0))
     }
