@@ -6,11 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class FeedViewModel(
     private val siteSource: SiteSource,
@@ -20,13 +24,24 @@ class FeedViewModel(
     private val _uiState = MutableStateFlow(FeedUiState(selectedSite = siteSource.siteId))
     val uiState: StateFlow<FeedUiState> = _uiState.asStateFlow()
 
+    private val enrichmentSemaphore = Semaphore(3)
+    private val enrichmentJobs = mutableMapOf<String, Job>()
+
     init {
         loadInitial()
     }
 
     fun loadInitial() {
         if (_uiState.value.isLoadingInitial) return
-        _uiState.update { it.copy(isLoadingInitial = true, failure = null) }
+        cancelAllEnrichments()
+        _uiState.update {
+            it.copy(
+                isLoadingInitial = true,
+                enrichingIds = emptySet(),
+                enrichedIds = emptySet(),
+                failure = null,
+            )
+        }
         viewModelScope.launch {
             when (val result = siteSource.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
                 is SourceResult.Success -> {
@@ -55,7 +70,15 @@ class FeedViewModel(
 
     fun refresh() {
         if (_uiState.value.isRefreshing || _uiState.value.isLoadingInitial) return
-        _uiState.update { it.copy(isRefreshing = true, failure = null) }
+        cancelAllEnrichments()
+        _uiState.update {
+            it.copy(
+                isRefreshing = true,
+                enrichingIds = emptySet(),
+                enrichedIds = emptySet(),
+                failure = null,
+            )
+        }
         viewModelScope.launch {
             when (val result = siteSource.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
                 is SourceResult.Success -> {
@@ -111,11 +134,105 @@ class FeedViewModel(
         }
     }
 
+    /**
+     * Lazily enriches visible posts + the next 4 upcoming posts with their first-image cover
+     * and image count (`[nP]`), cancelling out-of-window enrichment jobs as the user scrolls.
+     */
+    fun onVisiblePostsChanged(visibleIds: List<String>) {
+        if (visibleIds.isEmpty()) return
+        val state = _uiState.value
+        val posts = state.posts
+        if (posts.isEmpty()) return
+
+        val visibleSet = visibleIds.toHashSet()
+        val visibleIndices = posts.indices.filter { posts[it].id in visibleSet }
+        if (visibleIndices.isEmpty()) return
+
+        val minIdx = visibleIndices.min()
+        val maxIdx = (visibleIndices.max() + PREFETCH_AHEAD_POSTS).coerceAtMost(posts.lastIndex)
+        val windowPosts = posts.subList(minIdx, maxIdx + 1)
+        val windowIds = windowPosts.mapTo(HashSet()) { it.id }
+
+        val toCancel = enrichmentJobs.keys.filter { it !in windowIds }
+        for (id in toCancel) {
+            enrichmentJobs.remove(id)?.cancel()
+        }
+        if (toCancel.isNotEmpty()) {
+            _uiState.update { current ->
+                current.copy(enrichingIds = current.enrichingIds - toCancel.toSet())
+            }
+        }
+
+        val candidates = windowPosts.filter { post ->
+            post.id !in _uiState.value.enrichedIds &&
+                post.id !in _uiState.value.enrichingIds &&
+                !enrichmentJobs.containsKey(post.id)
+        }
+        if (candidates.isEmpty()) return
+
+        _uiState.update { current ->
+            current.copy(enrichingIds = current.enrichingIds + candidates.map { it.id })
+        }
+
+        for (post in candidates) {
+            val job = viewModelScope.launch {
+                try {
+                    val result = enrichmentSemaphore.withPermit {
+                        siteSource.fetchPostDetail(post)
+                    }
+                    when (result) {
+                        is SourceResult.Success -> {
+                            val detail = result.data
+                            val coverUrl = detail.mediaItems.firstOrNull()?.url
+                            val count = detail.mediaItems.size
+                            _uiState.update { current ->
+                                val updatedPosts = current.posts.map { item ->
+                                    if (item.id == post.id) {
+                                        item.copy(
+                                            coverUrl = coverUrl ?: item.coverUrl,
+                                            imageCountHint = count,
+                                        )
+                                    } else {
+                                        item
+                                    }
+                                }
+                                current.copy(
+                                    posts = updatedPosts,
+                                    enrichingIds = current.enrichingIds - post.id,
+                                    enrichedIds = current.enrichedIds + post.id,
+                                )
+                            }
+                        }
+                        is SourceResult.Failure -> {
+                            _uiState.update { current ->
+                                current.copy(enrichingIds = current.enrichingIds - post.id)
+                            }
+                        }
+                    }
+                } catch (_: CancellationException) {
+                    _uiState.update { current ->
+                        current.copy(enrichingIds = current.enrichingIds - post.id)
+                    }
+                } finally {
+                    enrichmentJobs.remove(post.id)
+                }
+            }
+            enrichmentJobs[post.id] = job
+        }
+    }
+
     fun selectSite(siteId: SiteId) {
         _uiState.update { it.copy(selectedSite = siteId) }
     }
 
+    private fun cancelAllEnrichments() {
+        enrichmentJobs.values.forEach { it.cancel() }
+        enrichmentJobs.clear()
+    }
+
     companion object {
+        private const val PREFETCH_AHEAD_POSTS = 4
+
         fun factory(siteSource: SiteSource): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

@@ -2,6 +2,7 @@ package com.vdustr.kura.feature.feed
 
 import com.vdustr.kura.core.model.Board
 import com.vdustr.kura.core.model.FetchFailure
+import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
@@ -24,18 +25,21 @@ import org.junit.Test
 
 private class FakeFeedSiteSource(
     private val pages: Map<String?, SourceResult<PostPage>>,
+    private val details: Map<String, PostDetail> = emptyMap(),
 ) : SiteSource {
     override val siteId: SiteId = SiteId.PTT_BEAUTY
     override val defaultBoards: List<Board> = listOf(
         Board(SiteId.PTT_BEAUTY, "Beauty", "PTT 表特"),
     )
+    var detailCalls = mutableListOf<String>()
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
         return pages[cursor] ?: SourceResult.Failure(FetchFailure.NetworkError("missing page"))
     }
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
-        return SourceResult.Success(PostDetail(summary = summary))
+        detailCalls.add(summary.id)
+        return SourceResult.Success(details[summary.id] ?: PostDetail(summary = summary))
     }
 }
 
@@ -76,6 +80,39 @@ class FeedViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("1", "2", "3"), vm.uiState.value.posts.map { it.id })
         assertNull(vm.uiState.value.nextCursor)
+    }
+
+    @Test
+    fun `enriches visible posts with coverUrl and imageCountHint without duplicate fetches`() = runTest {
+        val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
+        val source = FakeFeedSiteSource(
+            pages = mapOf(null to SourceResult.Success(PostPage(listOf(p1)))),
+            details = mapOf(
+                "1" to PostDetail(
+                    summary = p1,
+                    mediaItems = listOf(
+                        MediaItem("m0", "https://i.imgur.com/first.jpg"),
+                        MediaItem("m1", "https://i.imgur.com/second.jpg"),
+                    ),
+                ),
+            ),
+        )
+
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+
+        vm.onVisiblePostsChanged(listOf("1"))
+        advanceUntilIdle()
+
+        val enriched = vm.uiState.value.posts.first()
+        assertEquals("https://i.imgur.com/first.jpg", enriched.coverUrl)
+        assertEquals(2, enriched.imageCountHint)
+        assertEquals(listOf("1"), source.detailCalls)
+
+        // Calling again for already-enriched post should not re-fetch
+        vm.onVisiblePostsChanged(listOf("1"))
+        advanceUntilIdle()
+        assertEquals(listOf("1"), source.detailCalls)
     }
 
     @Test

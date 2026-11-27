@@ -10,6 +10,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.network.KuraHttpClientFactory
+import com.vdustr.kura.source.api.CachingSiteSource
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
@@ -25,9 +26,11 @@ class KuraApplication : Application(), SingletonImageLoader.Factory {
     }
 
     val pttBeautySource: SiteSource by lazy {
-        PttBeautySource(
-            okHttpClient = okHttpClient,
-            mediaResolver = mediaResolver,
+        CachingSiteSource(
+            delegate = PttBeautySource(
+                okHttpClient = okHttpClient,
+                mediaResolver = mediaResolver,
+            ),
         )
     }
 

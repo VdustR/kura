@@ -11,5 +11,7 @@ data class FeedUiState(
     val isLoadingInitial: Boolean = false,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val enrichingIds: Set<String> = emptySet(),
+    val enrichedIds: Set<String> = emptySet(),
     val failure: FetchFailure? = null,
 )

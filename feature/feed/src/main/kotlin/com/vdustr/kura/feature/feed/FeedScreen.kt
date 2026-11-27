@@ -9,17 +9,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.ImageNotSupported
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -46,15 +52,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.RefererPolicy
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.core.network.RefererPolicyInterceptor
 
 private val HairlineDivider = Color(0xFF252932)
+private val SkeletonSurface = Color(0xFF1C1F26)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,13 +85,27 @@ fun FeedScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+
+    val visiblePostIds by remember {
+        derivedStateOf {
+            gridState.layoutInfo.visibleItemsInfo
+                .mapNotNull { info -> info.key as? String }
+                .filter { it != "loading_more" }
+        }
+    }
+
+    LaunchedEffect(visiblePostIds, uiState.posts.size) {
+        if (visiblePostIds.isNotEmpty()) {
+            viewModel.onVisiblePostsChanged(visiblePostIds)
+        }
+    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
+            val total = gridState.layoutInfo.totalItemsCount
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 6
         }
     }
 
@@ -166,24 +200,31 @@ fun FeedScreen(
                     )
                 }
                 else -> {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        state = gridState,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(
                             items = uiState.posts,
                             key = { _, post -> post.id },
+                            contentType = { _, _ -> "post_card" },
                         ) { _, post ->
-                            PostSummaryCard(
+                            PostCoverCard(
                                 post = post,
+                                isEnriching = post.id in uiState.enrichingIds,
                                 onClick = { onPostClick(post) },
                             )
                         }
 
                         if (uiState.isLoadingMore) {
-                            item(key = "loading_more") {
+                            item(
+                                key = "loading_more",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -231,50 +272,129 @@ private fun SiteFilterRow(
 }
 
 @Composable
-private fun PostSummaryCard(
+private fun PostCoverCard(
     post: PostSummary,
+    isEnriching: Boolean,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val coverUrl = post.coverUrl
+    val countHint = post.imageCountHint
+
     Card(
         onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
         border = BorderStroke(1.dp, HairlineDivider),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Text(
-                text = post.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.75f)
+                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                    .background(SkeletonSurface),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = post.author,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                post.publishedAtLabel?.let { date ->
-                    Text(
-                        text = date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when {
+                    coverUrl != null -> {
+                        val request = remember(coverUrl) {
+                            ImageRequest.Builder(context)
+                                .data(coverUrl)
+                                .size(540, 720)
+                                .precision(Precision.INEXACT)
+                                .memoryCacheKey("thumb-$coverUrl")
+                                .httpHeaders(
+                                    NetworkHeaders.Builder()
+                                        .set(
+                                            RefererPolicyInterceptor.HEADER_REFERER_POLICY,
+                                            RefererPolicy.NONE.name,
+                                        )
+                                        .build(),
+                                )
+                                .build()
+                        }
+                        SubcomposeAsyncImage(
+                            model = request,
+                            contentDescription = post.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            loading = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(SkeletonSurface),
+                                )
+                            },
+                            error = {
+                                Icon(
+                                    imageVector = Icons.Default.BrokenImage,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                    }
+                    countHint == 0 -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.ImageNotSupported,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "無圖片",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    isEnriching -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                    }
                 }
             }
+
+            val accentColor = MaterialTheme.colorScheme.primary
+            val textColor = MaterialTheme.colorScheme.onSurface
+            val titleWithCount = remember(post.title, countHint, accentColor, textColor) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = textColor, fontWeight = FontWeight.Medium)) {
+                        append(post.title)
+                    }
+                    if (countHint != null) {
+                        append("  ")
+                        withStyle(
+                            SpanStyle(
+                                color = accentColor,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        ) {
+                            append("[${countHint}P]")
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = titleWithCount,
+                style = MaterialTheme.typography.bodyMedium,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+            )
         }
     }
 }
