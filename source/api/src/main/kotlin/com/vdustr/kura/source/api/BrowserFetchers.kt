@@ -1,20 +1,11 @@
 package com.vdustr.kura.source.api
 
 sealed interface BrowserPageResult {
-    data class Success(
-        val finalUrl: String,
-        val text: String,
-        val imageUrls: List<String>,
-    ) : BrowserPageResult
+    data class Success(val finalUrl: String, val text: String, val imageUrls: List<String>) : BrowserPageResult
 
-    data class VerificationRequired(
-        val url: String,
-        val reason: String,
-    ) : BrowserPageResult
+    data class VerificationRequired(val url: String, val reason: String) : BrowserPageResult
 
-    data class Error(
-        val message: String,
-    ) : BrowserPageResult
+    data class Error(val message: String) : BrowserPageResult
 }
 
 /**
@@ -22,21 +13,13 @@ sealed interface BrowserPageResult {
  * sharing `CookieManager`, `localStorage`, and browser TLS fingerprints.
  */
 interface BrowserPageFetcher {
-    suspend fun extractRenderedPage(
-        url: String,
-        maxWaitMs: Long = 10_000L,
-    ): BrowserPageResult
+    suspend fun extractRenderedPage(url: String, maxWaitMs: Long = 10_000L): BrowserPageResult
 }
 
 sealed interface BrowserImageResult {
-    data class Success(
-        val bytes: ByteArray,
-        val mimeType: String?,
-    ) : BrowserImageResult
+    data class Success(val bytes: ByteArray, val mimeType: String?) : BrowserImageResult
 
-    data class Error(
-        val message: String,
-    ) : BrowserImageResult
+    data class Error(val message: String) : BrowserImageResult
 }
 
 /**
@@ -44,8 +27,5 @@ sealed interface BrowserImageResult {
  * instead of bypassing the browser with a separate HTTP client.
  */
 interface BrowserImageFetcher {
-    suspend fun fetchImageBytes(
-        url: String,
-        refererUrl: String? = null,
-    ): BrowserImageResult
+    suspend fun fetchImageBytes(url: String, refererUrl: String? = null): BrowserImageResult
 }

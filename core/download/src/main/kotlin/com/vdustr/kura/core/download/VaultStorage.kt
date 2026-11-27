@@ -10,9 +10,7 @@ import java.io.InputStream
  * Manages app-private L3 Offline Vault storage under `filesDir/vault/<siteId>/<postId>/`
  * with a `.nomedia` marker so archived media never pollutes the device gallery.
  */
-class VaultStorage(
-    private val vaultRootDir: File,
-) : VaultMediaLocator {
+class VaultStorage(private val vaultRootDir: File) : VaultMediaLocator {
 
     constructor(context: Context) : this(File(context.filesDir, "vault"))
 
@@ -26,9 +24,7 @@ class VaultStorage(
         }
     }
 
-    fun postDir(siteId: SiteId, postId: String): File {
-        return File(File(vaultRootDir, siteId.name), sanitizeSegment(postId))
-    }
+    fun postDir(siteId: SiteId, postId: String): File = File(File(vaultRootDir, siteId.name), sanitizeSegment(postId))
 
     override fun findLocalMediaFile(siteId: SiteId, postId: String, mediaId: String): File? {
         val dir = postDir(siteId, postId)
@@ -87,7 +83,5 @@ class VaultStorage(
         return if (dir.exists()) dir.deleteRecursively() else true
     }
 
-    private fun sanitizeSegment(raw: String): String {
-        return raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-    }
+    private fun sanitizeSegment(raw: String): String = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
 }

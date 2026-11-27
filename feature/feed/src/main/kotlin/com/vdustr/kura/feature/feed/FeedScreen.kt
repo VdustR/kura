@@ -250,11 +250,7 @@ fun FeedScreen(
 }
 
 @Composable
-private fun SiteFilterRow(
-    selectedSite: SiteId,
-    supportedSites: Set<SiteId>,
-    onSelectSite: (SiteId) -> Unit,
-) {
+private fun SiteFilterRow(selectedSite: SiteId, supportedSites: Set<SiteId>, onSelectSite: (SiteId) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -280,11 +276,7 @@ private fun SiteFilterRow(
 }
 
 @Composable
-private fun PostCoverCard(
-    post: PostSummary,
-    isEnriching: Boolean,
-    onClick: () -> Unit,
-) {
+private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val coverUrl = post.coverUrl
     val countHint = post.imageCountHint
@@ -408,10 +400,7 @@ private fun PostCoverCard(
 }
 
 @Composable
-private fun VerificationBanner(
-    failure: FetchFailure.VerificationRequired,
-    onVerifyClick: () -> Unit,
-) {
+private fun VerificationBanner(failure: FetchFailure.VerificationRequired, onVerifyClick: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -451,10 +440,7 @@ private fun VerificationBanner(
 }
 
 @Composable
-private fun InlineErrorBanner(
-    failure: FetchFailure,
-    onRetry: () -> Unit,
-) {
+private fun InlineErrorBanner(failure: FetchFailure, onRetry: () -> Unit) {
     val msg = when (failure) {
         is FetchFailure.HttpError -> "HTTP ${failure.statusCode}: ${failure.message}"
         is FetchFailure.NetworkError -> "網路連線失敗：${failure.message}"
@@ -482,10 +468,7 @@ private fun InlineErrorBanner(
 }
 
 @Composable
-private fun EmptyErrorState(
-    failure: FetchFailure,
-    onRetry: () -> Unit,
-) {
+private fun EmptyErrorState(failure: FetchFailure, onRetry: () -> Unit) {
     val msg = when (failure) {
         is FetchFailure.HttpError -> "HTTP ${failure.statusCode}: ${failure.message}"
         is FetchFailure.NetworkError -> "網路連線失敗：${failure.message}"

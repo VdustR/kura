@@ -134,13 +134,12 @@ class JkfSourceTest {
     @Test
     fun `fetchPostDetail uses BrowserPageFetcher and marks media fetchViaBrowser`() = runTest {
         val fakeFetcher = object : BrowserPageFetcher {
-            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult {
-                return BrowserPageResult.Success(
+            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
+                BrowserPageResult.Success(
                     finalUrl = url,
                     text = "JKF body",
                     imageUrls = listOf("https://cdn1.mymyatt.net/photo1.jpg"),
                 )
-            }
         }
         val browserJkfSource = JkfSource(
             okHttpClient = OkHttpClient(),
@@ -169,13 +168,12 @@ class JkfSourceTest {
     @Test
     fun `fetchPostDetail keeps extensionless jkf attachment urls from BrowserPageFetcher`() = runTest {
         val fakeFetcher = object : BrowserPageFetcher {
-            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult {
-                return BrowserPageResult.Success(
+            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
+                BrowserPageResult.Success(
                     finalUrl = url,
                     text = "JKF body",
                     imageUrls = listOf("https://jkforum.net/attachment/169841208220210"),
                 )
-            }
         }
         val browserJkfSource = JkfSource(
             okHttpClient = OkHttpClient(),

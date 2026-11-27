@@ -6,10 +6,7 @@ import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
 
-data class PostPage(
-    val items: List<PostSummary>,
-    val nextCursor: String? = null,
-)
+data class PostPage(val items: List<PostSummary>, val nextCursor: String? = null)
 
 sealed interface SourceResult<out T> {
     data class Success<T>(val data: T) : SourceResult<T>
@@ -23,12 +20,7 @@ interface SiteSource {
     val siteId: SiteId
     val defaultBoards: List<Board>
 
-    suspend fun fetchBoardPosts(
-        boardKey: String,
-        cursor: String? = null,
-    ): SourceResult<PostPage>
+    suspend fun fetchBoardPosts(boardKey: String, cursor: String? = null): SourceResult<PostPage>
 
-    suspend fun fetchPostDetail(
-        summary: PostSummary,
-    ): SourceResult<PostDetail>
+    suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail>
 }

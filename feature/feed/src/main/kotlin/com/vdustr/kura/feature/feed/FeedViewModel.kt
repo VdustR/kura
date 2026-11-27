@@ -43,8 +43,7 @@ class FeedViewModel(
     private var pendingEnrichJob: Job? = null
 
     private fun activeSource(): SiteSource? = sources[_uiState.value.selectedSite]
-    private fun activeBoardKey(): String =
-        activeSource()?.defaultBoards?.firstOrNull()?.boardKey ?: "Beauty"
+    private fun activeBoardKey(): String = activeSource()?.defaultBoards?.firstOrNull()?.boardKey ?: "Beauty"
 
     init {
         loadInitial()
@@ -287,15 +286,11 @@ class FeedViewModel(
         private const val PREFETCH_AHEAD_POSTS = 4
         private const val ENRICH_DEBOUNCE_MS = 150L
 
-        fun factory(sources: Map<SiteId, SiteSource>): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return FeedViewModel(sources) as T
-                }
-            }
+        fun factory(sources: Map<SiteId, SiteSource>): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = FeedViewModel(sources) as T
+        }
 
-        fun factory(siteSource: SiteSource): ViewModelProvider.Factory =
-            factory(mapOf(siteSource.siteId to siteSource))
+        fun factory(siteSource: SiteSource): ViewModelProvider.Factory = factory(mapOf(siteSource.siteId to siteSource))
     }
 }

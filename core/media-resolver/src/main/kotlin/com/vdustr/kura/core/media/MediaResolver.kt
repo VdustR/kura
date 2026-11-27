@@ -70,7 +70,7 @@ class DefaultMediaResolver : MediaResolver {
 
         if (isDirectImageExt || isKnownImageHost || isTwitterMedia || isJkfAttachment) {
             return MediaItem(
-                id = "${host}-${index}",
+                id = "$host-$index",
                 url = trimmed,
                 type = if (lowerPath.endsWith(".mp4")) MediaType.ANIMATED_VIDEO else MediaType.IMAGE,
                 refererPolicy = RefererPolicy.NONE,

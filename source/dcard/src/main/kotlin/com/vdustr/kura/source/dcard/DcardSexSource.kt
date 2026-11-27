@@ -27,10 +27,7 @@ class DcardSexSource(
         ),
     )
 
-    override suspend fun fetchBoardPosts(
-        boardKey: String,
-        cursor: String?,
-    ): SourceResult<PostPage> {
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
         val board = boardKey.ifBlank { "sex" }
         val pageUrl = "${baseUrl.trimEnd('/')}/f/$board"
         val apiUrl = buildString {

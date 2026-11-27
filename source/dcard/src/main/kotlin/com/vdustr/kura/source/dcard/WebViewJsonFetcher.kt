@@ -34,9 +34,7 @@ interface WebViewJsonFetcher {
  * Android Chrome TLS fingerprint. Never bypasses Cloudflare/Turnstile; any 403 or challenge
  * surfaces [WebViewFetchResult.VerificationRequired] so the user can verify interactively.
  */
-class AndroidWebViewJsonFetcher(
-    private val context: Context,
-) : WebViewJsonFetcher {
+class AndroidWebViewJsonFetcher(private val context: Context) : WebViewJsonFetcher {
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {

@@ -15,10 +15,8 @@ interface MediaPrefetchTarget {
     suspend fun prefetch(item: MediaItem, sourceOrigin: String?)
 }
 
-class CoilMediaPrefetchTarget(
-    private val context: Context,
-    private val imageLoader: ImageLoader,
-) : MediaPrefetchTarget {
+class CoilMediaPrefetchTarget(private val context: Context, private val imageLoader: ImageLoader) :
+    MediaPrefetchTarget {
 
     override suspend fun prefetch(item: MediaItem, sourceOrigin: String?) {
         val origin = sourceOrigin?.let { raw ->

@@ -16,10 +16,7 @@ interface DownloadDependenciesProvider {
     val okHttpClient: OkHttpClient
 }
 
-class PostDownloadWorker(
-    appContext: Context,
-    params: WorkerParameters,
-) : CoroutineWorker(appContext, params) {
+class PostDownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val provider = applicationContext as? DownloadDependenciesProvider

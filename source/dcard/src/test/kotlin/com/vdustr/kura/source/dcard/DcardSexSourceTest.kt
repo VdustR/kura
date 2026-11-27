@@ -15,8 +15,8 @@ class DcardSexSourceTest {
     @Test
     fun `fetchBoardPosts parses list and pagination cursor`() = runTest {
         val fetcher = object : WebViewJsonFetcher {
-            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
-                return WebViewFetchResult.Success(
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
+                WebViewFetchResult.Success(
                     """
                     [
                       {
@@ -30,7 +30,6 @@ class DcardSexSourceTest {
                     ]
                     """.trimIndent(),
                 )
-            }
         }
         val source = DcardSexSource(fetcher, DefaultMediaResolver())
         val result = source.fetchBoardPosts("sex")
@@ -46,9 +45,8 @@ class DcardSexSourceTest {
     @Test
     fun `fetchBoardPosts maps Cloudflare 403 to VerificationRequired`() = runTest {
         val fetcher = object : WebViewJsonFetcher {
-            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
-                return WebViewFetchResult.VerificationRequired(403, "Cloudflare")
-            }
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
+                WebViewFetchResult.VerificationRequired(403, "Cloudflare")
         }
         val source = DcardSexSource(fetcher, DefaultMediaResolver())
         val result = source.fetchBoardPosts("sex")
@@ -61,8 +59,8 @@ class DcardSexSourceTest {
     @Test
     fun `fetchPostDetail resolves mediaMeta items`() = runTest {
         val fetcher = object : WebViewJsonFetcher {
-            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
-                return WebViewFetchResult.Success(
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
+                WebViewFetchResult.Success(
                     """
                     {
                       "id": 257891234,
@@ -75,10 +73,17 @@ class DcardSexSourceTest {
                     }
                     """.trimIndent(),
                 )
-            }
         }
         val source = DcardSexSource(fetcher, DefaultMediaResolver())
-        val summary = PostSummary("257891234", SiteId.DCARD_SEX, "sex", "Dcard Sample Post", "匿名", "https://www.dcard.tw/f/sex/p/257891234")
+        val summary =
+            PostSummary(
+                "257891234",
+                SiteId.DCARD_SEX,
+                "sex",
+                "Dcard Sample Post",
+                "匿名",
+                "https://www.dcard.tw/f/sex/p/257891234",
+            )
         val result = source.fetchPostDetail(summary)
         assertTrue(result is SourceResult.Success)
         val detail = (result as SourceResult.Success).data

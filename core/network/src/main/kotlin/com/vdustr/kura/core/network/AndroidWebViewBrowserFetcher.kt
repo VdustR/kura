@@ -33,203 +33,27 @@ import kotlin.coroutines.resume
  * Unified Chromium WebView-backed page and image fetcher sharing [CookieManager],
  * `localStorage`, and real browser TLS/Sec-CH-UA fingerprints with [WebViewVerificationActivity].
  */
-class AndroidWebViewBrowserFetcher(
-    private val context: Context,
-) : BrowserPageFetcher, BrowserImageFetcher {
+class AndroidWebViewBrowserFetcher(private val context: Context) :
+    BrowserPageFetcher,
+    BrowserImageFetcher {
 
     private val imageSemaphore = Semaphore(3)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
-    override suspend fun extractRenderedPage(
-        url: String,
-        maxWaitMs: Long,
-    ): BrowserPageResult = withContext(Dispatchers.Main) {
-        android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage start: $url (maxWaitMs=$maxWaitMs)")
-        val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
-            suspendCancellableCoroutine { cont ->
-                val webView = createConfiguredWebView()
-                val finished = AtomicBoolean(false)
-                val pollingStarted = AtomicBoolean(false)
-                var pollingJob: kotlinx.coroutines.Job? = null
-
-                fun completeOnce(value: BrowserPageResult) {
-                    if (finished.compareAndSet(false, true) && cont.isActive) {
-                        pollingJob?.cancel()
-                        mainHandler.post {
-                            webView.stopLoading()
-                            webView.destroy()
-                        }
-                        cont.resume(value)
-                    }
-                }
-
-                fun startPolling(initialDelayMs: Long = 0L) {
-                    if (!pollingStarted.compareAndSet(false, true)) return
-                    pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-                        if (initialDelayMs > 0L) delay(initialDelayMs)
-                        var lastCount = -1
-                        var settledRounds = 0
-                        val deadline = System.currentTimeMillis() + maxWaitMs
-
-                        while (!finished.get() && System.currentTimeMillis() < deadline) {
-                            val snapshotJson = evaluateDomSnapshot(webView)
-                            if (snapshotJson != null) {
-                                val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
-                                if (parsed != null) {
-                                    val currentHref = parsed.optString("url", "")
-                                    if (currentHref.isBlank() || currentHref == "about:blank") {
-                                        delay(400L)
-                                        continue
-                                    }
-                                    val isChallenge = parsed.optBoolean("isChallenge", false)
-                                    val requiresLogin = parsed.optBoolean("requiresLogin", false)
-                                    if (isChallenge || requiresLogin) {
-                                        android.util.Log.d(
-                                            "KuraBrowserFetcher",
-                                            "VerificationRequired for $url: isChallenge=$isChallenge requiresLogin=$requiresLogin",
-                                        )
-                                        completeOnce(
-                                            BrowserPageResult.VerificationRequired(
-                                                url = url,
-                                                reason = if (requiresLogin) {
-                                                    "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
-                                                } else {
-                                                    "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
-                                                },
-                                            ),
-                                        )
-                                        return@launch
-                                    }
-                                    val imagesArray = parsed.optJSONArray("images")
-                                    val count = imagesArray?.length() ?: 0
-                                    if (count > 0 && count == lastCount) {
-                                        settledRounds++
-                                    } else {
-                                        settledRounds = 0
-                                    }
-                                    lastCount = count
-                                    if (count == 0 || settledRounds == 0) {
-                                        webView.evaluateJavascript("window.scrollBy(0, 800);", null)
-                                    }
-                                    if (count > 0 && settledRounds >= 1) {
-                                        val images = buildList {
-                                            for (i in 0 until count) {
-                                                imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
-                                            }
-                                        }
-                                        android.util.Log.d(
-                                            "KuraBrowserFetcher",
-                                            "Extracted ${images.size} images for $url: ${images.take(5)}",
-                                        )
-                                        completeOnce(
-                                            BrowserPageResult.Success(
-                                                finalUrl = currentHref.ifBlank { url },
-                                                text = parsed.optString("text", ""),
-                                                imageUrls = images,
-                                            ),
-                                        )
-                                        return@launch
-                                    }
-                                }
-                            }
-                            delay(450L)
-                        }
-                        if (finished.get()) return@launch
-                        // Final snapshot after deadline
-                        val finalJson = evaluateDomSnapshot(webView)
-                        val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                        val finalImagesArray = finalParsed?.optJSONArray("images")
-                        val finalImages = buildList {
-                            val len = finalImagesArray?.length() ?: 0
-                            for (i in 0 until len) {
-                                finalImagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
-                            }
-                        }
-                        android.util.Log.d(
-                            "KuraBrowserFetcher",
-                            "Final snapshot for $url: count=${finalImages.size}, images=${finalImages.take(5)}, text=${finalParsed?.optString("text", "")?.take(300)}",
-                        )
-                        completeOnce(
-                            BrowserPageResult.Success(
-                                finalUrl = finalParsed?.optString("url", url) ?: url,
-                                text = finalParsed?.optString("text", "").orEmpty(),
-                                imageUrls = finalImages,
-                            ),
-                        )
-                    }
-                }
-
-                webView.webViewClient = object : WebViewClient() {
-                    override fun onReceivedHttpError(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                        errorResponse: WebResourceResponse?,
-                    ) {
-                        val status = errorResponse?.statusCode ?: return
-                        if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
-                            completeOnce(
-                                BrowserPageResult.VerificationRequired(
-                                    url = url,
-                                    reason = "網站回傳 HTTP $status，請透過內建瀏覽器完成驗證",
-                                ),
-                            )
-                        }
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                        error: WebResourceError?,
-                    ) {
-                        if (request?.isForMainFrame == true) {
-                            completeOnce(
-                                BrowserPageResult.Error(
-                                    error?.description?.toString() ?: "WebView load error",
-                                ),
-                            )
-                        }
-                    }
-
-                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                        android.util.Log.d("KuraBrowserFetcher", "onPageFinished: $loadedUrl")
-                        startPolling(0L)
-                    }
-                }
-
-                cont.invokeOnCancellation {
-                    if (finished.compareAndSet(false, true)) {
-                        pollingJob?.cancel()
-                        mainHandler.post {
-                            webView.stopLoading()
-                            webView.destroy()
-                        }
-                    }
-                }
-                webView.loadUrl(url)
-                startPolling(initialDelayMs = 1_500L)
-            }
-        }
-        if (result == null) {
-            android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage outer timeout for $url")
-        }
-        result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
-    }
-
-    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-    override suspend fun fetchImageBytes(
-        url: String,
-        refererUrl: String?,
-    ): BrowserImageResult = imageSemaphore.withPermit {
+    override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
         withContext(Dispatchers.Main) {
-            val result = withTimeoutOrNull(18_000L) {
+            android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage start: $url (maxWaitMs=$maxWaitMs)")
+            val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
                 suspendCancellableCoroutine { cont ->
                     val webView = createConfiguredWebView()
                     val finished = AtomicBoolean(false)
-                    val fetchInjected = AtomicBoolean(false)
+                    val pollingStarted = AtomicBoolean(false)
+                    var pollingJob: kotlinx.coroutines.Job? = null
 
-                    fun completeOnce(value: BrowserImageResult) {
+                    fun completeOnce(value: BrowserPageResult) {
                         if (finished.compareAndSet(false, true) && cont.isActive) {
+                            pollingJob?.cancel()
                             mainHandler.post {
                                 webView.stopLoading()
                                 webView.destroy()
@@ -238,46 +62,118 @@ class AndroidWebViewBrowserFetcher(
                         }
                     }
 
-                    val bridge = object {
-                        @JavascriptInterface
-                        fun onImageData(dataUrl: String?, error: String?) {
-                            if (!error.isNullOrBlank() || dataUrl.isNullOrBlank()) {
-                                completeOnce(BrowserImageResult.Error(error ?: "Empty image data"))
-                                return
-                            }
-                            val commaIdx = dataUrl.indexOf(',')
-                            if (commaIdx <= 0) {
-                                completeOnce(BrowserImageResult.Error("Invalid data URL"))
-                                return
-                            }
-                            val header = dataUrl.substring(0, commaIdx)
-                            val mimeType = header
-                                .removePrefix("data:")
-                                .substringBefore(';')
-                                .takeIf { it.startsWith("image/") }
-                            val base64Part = dataUrl.substring(commaIdx + 1)
-                            val bytes = runCatching {
-                                Base64.decode(base64Part, Base64.DEFAULT)
-                            }.getOrNull()
+                    fun startPolling(initialDelayMs: Long = 0L) {
+                        if (!pollingStarted.compareAndSet(false, true)) return
+                        pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                            if (initialDelayMs > 0L) delay(initialDelayMs)
+                            var lastCount = -1
+                            var settledRounds = 0
+                            val deadline = System.currentTimeMillis() + maxWaitMs
 
-                            if (bytes == null || bytes.isEmpty()) {
-                                completeOnce(BrowserImageResult.Error("Failed to decode image bytes"))
-                            } else {
-                                completeOnce(BrowserImageResult.Success(bytes, mimeType))
+                            while (!finished.get() && System.currentTimeMillis() < deadline) {
+                                val snapshotJson = evaluateDomSnapshot(webView)
+                                if (snapshotJson != null) {
+                                    val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
+                                    if (parsed != null) {
+                                        val currentHref = parsed.optString("url", "")
+                                        if (currentHref.isBlank() || currentHref == "about:blank") {
+                                            delay(400L)
+                                            continue
+                                        }
+                                        val isChallenge = parsed.optBoolean("isChallenge", false)
+                                        val requiresLogin = parsed.optBoolean("requiresLogin", false)
+                                        if (isChallenge || requiresLogin) {
+                                            android.util.Log.d(
+                                                "KuraBrowserFetcher",
+                                                "VerificationRequired for $url: isChallenge=$isChallenge requiresLogin=$requiresLogin",
+                                            )
+                                            completeOnce(
+                                                BrowserPageResult.VerificationRequired(
+                                                    url = url,
+                                                    reason = if (requiresLogin) {
+                                                        "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
+                                                    } else {
+                                                        "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
+                                                    },
+                                                ),
+                                            )
+                                            return@launch
+                                        }
+                                        val imagesArray = parsed.optJSONArray("images")
+                                        val count = imagesArray?.length() ?: 0
+                                        if (count > 0 && count == lastCount) {
+                                            settledRounds++
+                                        } else {
+                                            settledRounds = 0
+                                        }
+                                        lastCount = count
+                                        if (count == 0 || settledRounds == 0) {
+                                            webView.evaluateJavascript("window.scrollBy(0, 800);", null)
+                                        }
+                                        if (count > 0 && settledRounds >= 1) {
+                                            val images = buildList {
+                                                for (i in 0 until count) {
+                                                    imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
+                                                }
+                                            }
+                                            android.util.Log.d(
+                                                "KuraBrowserFetcher",
+                                                "Extracted ${images.size} images for $url: ${images.take(5)}",
+                                            )
+                                            completeOnce(
+                                                BrowserPageResult.Success(
+                                                    finalUrl = currentHref.ifBlank { url },
+                                                    text = parsed.optString("text", ""),
+                                                    imageUrls = images,
+                                                ),
+                                            )
+                                            return@launch
+                                        }
+                                    }
+                                }
+                                delay(450L)
                             }
+                            if (finished.get()) return@launch
+                            // Final snapshot after deadline
+                            val finalJson = evaluateDomSnapshot(webView)
+                            val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                            val finalImagesArray = finalParsed?.optJSONArray("images")
+                            val finalImages = buildList {
+                                val len = finalImagesArray?.length() ?: 0
+                                for (i in 0 until len) {
+                                    finalImagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
+                                }
+                            }
+                            android.util.Log.d(
+                                "KuraBrowserFetcher",
+                                "Final snapshot for $url: count=${finalImages.size}, images=${finalImages.take(
+                                    5,
+                                )}, text=${finalParsed?.optString("text", "")?.take(300)}",
+                            )
+                            completeOnce(
+                                BrowserPageResult.Success(
+                                    finalUrl = finalParsed?.optString("url", url) ?: url,
+                                    text = finalParsed?.optString("text", "").orEmpty(),
+                                    imageUrls = finalImages,
+                                ),
+                            )
                         }
                     }
 
-                    webView.addJavascriptInterface(bridge, "KuraImgBridge")
                     webView.webViewClient = object : WebViewClient() {
                         override fun onReceivedHttpError(
                             view: WebView?,
                             request: WebResourceRequest?,
                             errorResponse: WebResourceResponse?,
                         ) {
-                            if (request?.isForMainFrame == true) {
-                                val status = errorResponse?.statusCode ?: 0
-                                completeOnce(BrowserImageResult.Error("Image HTTP $status"))
+                            val status = errorResponse?.statusCode ?: return
+                            if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
+                                completeOnce(
+                                    BrowserPageResult.VerificationRequired(
+                                        url = url,
+                                        reason = "網站回傳 HTTP $status，請透過內建瀏覽器完成驗證",
+                                    ),
+                                )
                             }
                         }
 
@@ -288,16 +184,118 @@ class AndroidWebViewBrowserFetcher(
                         ) {
                             if (request?.isForMainFrame == true) {
                                 completeOnce(
-                                    BrowserImageResult.Error(
-                                        error?.description?.toString() ?: "Image load error",
+                                    BrowserPageResult.Error(
+                                        error?.description?.toString() ?: "WebView load error",
                                     ),
                                 )
                             }
                         }
 
                         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                            if (!fetchInjected.compareAndSet(false, true)) return
-                            val js = """
+                            android.util.Log.d("KuraBrowserFetcher", "onPageFinished: $loadedUrl")
+                            startPolling(0L)
+                        }
+                    }
+
+                    cont.invokeOnCancellation {
+                        if (finished.compareAndSet(false, true)) {
+                            pollingJob?.cancel()
+                            mainHandler.post {
+                                webView.stopLoading()
+                                webView.destroy()
+                            }
+                        }
+                    }
+                    webView.loadUrl(url)
+                    startPolling(initialDelayMs = 1_500L)
+                }
+            }
+            if (result == null) {
+                android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage outer timeout for $url")
+            }
+            result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
+        }
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    override suspend fun fetchImageBytes(url: String, refererUrl: String?): BrowserImageResult =
+        imageSemaphore.withPermit {
+            withContext(Dispatchers.Main) {
+                val result = withTimeoutOrNull(18_000L) {
+                    suspendCancellableCoroutine { cont ->
+                        val webView = createConfiguredWebView()
+                        val finished = AtomicBoolean(false)
+                        val fetchInjected = AtomicBoolean(false)
+
+                        fun completeOnce(value: BrowserImageResult) {
+                            if (finished.compareAndSet(false, true) && cont.isActive) {
+                                mainHandler.post {
+                                    webView.stopLoading()
+                                    webView.destroy()
+                                }
+                                cont.resume(value)
+                            }
+                        }
+
+                        val bridge = object {
+                            @JavascriptInterface
+                            fun onImageData(dataUrl: String?, error: String?) {
+                                if (!error.isNullOrBlank() || dataUrl.isNullOrBlank()) {
+                                    completeOnce(BrowserImageResult.Error(error ?: "Empty image data"))
+                                    return
+                                }
+                                val commaIdx = dataUrl.indexOf(',')
+                                if (commaIdx <= 0) {
+                                    completeOnce(BrowserImageResult.Error("Invalid data URL"))
+                                    return
+                                }
+                                val header = dataUrl.substring(0, commaIdx)
+                                val mimeType = header
+                                    .removePrefix("data:")
+                                    .substringBefore(';')
+                                    .takeIf { it.startsWith("image/") }
+                                val base64Part = dataUrl.substring(commaIdx + 1)
+                                val bytes = runCatching {
+                                    Base64.decode(base64Part, Base64.DEFAULT)
+                                }.getOrNull()
+
+                                if (bytes == null || bytes.isEmpty()) {
+                                    completeOnce(BrowserImageResult.Error("Failed to decode image bytes"))
+                                } else {
+                                    completeOnce(BrowserImageResult.Success(bytes, mimeType))
+                                }
+                            }
+                        }
+
+                        webView.addJavascriptInterface(bridge, "KuraImgBridge")
+                        webView.webViewClient = object : WebViewClient() {
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?,
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    val status = errorResponse?.statusCode ?: 0
+                                    completeOnce(BrowserImageResult.Error("Image HTTP $status"))
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?,
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    completeOnce(
+                                        BrowserImageResult.Error(
+                                            error?.description?.toString() ?: "Image load error",
+                                        ),
+                                    )
+                                }
+                            }
+
+                            override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                                if (!fetchInjected.compareAndSet(false, true)) return
+                                val js = """
                                 (async function() {
                                   try {
                                     const res = await fetch(location.href, { credentials: 'include' });
@@ -318,52 +316,49 @@ class AndroidWebViewBrowserFetcher(
                                     KuraImgBridge.onImageData(null, String(e));
                                   }
                                 })();
-                            """.trimIndent()
-                            webView.evaluateJavascript(js, null)
-                        }
-                    }
-
-                    cont.invokeOnCancellation {
-                        if (finished.compareAndSet(false, true)) {
-                            mainHandler.post {
-                                webView.stopLoading()
-                                webView.destroy()
+                                """.trimIndent()
+                                webView.evaluateJavascript(js, null)
                             }
                         }
-                    }
 
-                    val headers = if (!refererUrl.isNullOrBlank()) {
-                        mapOf("Referer" to refererUrl)
-                    } else {
-                        emptyMap()
+                        cont.invokeOnCancellation {
+                            if (finished.compareAndSet(false, true)) {
+                                mainHandler.post {
+                                    webView.stopLoading()
+                                    webView.destroy()
+                                }
+                            }
+                        }
+
+                        val headers = if (!refererUrl.isNullOrBlank()) {
+                            mapOf("Referer" to refererUrl)
+                        } else {
+                            emptyMap()
+                        }
+                        webView.loadUrl(url, headers)
                     }
-                    webView.loadUrl(url, headers)
                 }
+                result ?: BrowserImageResult.Error("WebView 圖片載入逾時")
             }
-            result ?: BrowserImageResult.Error("WebView 圖片載入逾時")
         }
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createConfiguredWebView(): WebView {
-        return WebView(context.applicationContext).apply {
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(this, true)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
-            val widthSpec = android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY)
-            val heightSpec = android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY)
-            measure(widthSpec, heightSpec)
-            layout(0, 0, 1080, 2400)
-        }
+    private fun createConfiguredWebView(): WebView = WebView(context.applicationContext).apply {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(this, true)
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.loadsImagesAutomatically = true
+        settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
+        val widthSpec = android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY)
+        val heightSpec = android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY)
+        measure(widthSpec, heightSpec)
+        layout(0, 0, 1080, 2400)
     }
 
-    private suspend fun evaluateDomSnapshot(webView: WebView): String? {
-        return suspendCancellableCoroutine { cont ->
-            val js = """
+    private suspend fun evaluateDomSnapshot(webView: WebView): String? = suspendCancellableCoroutine { cont ->
+        val js = """
                 (function() {
                   const title = document.title || '';
                   const bodyText = document.body ? (document.body.innerText || '') : '';
@@ -439,15 +434,14 @@ class AndroidWebViewBrowserFetcher(
                     images: urls
                   });
                 })();
-            """.trimIndent()
-            webView.evaluateJavascript(js) { raw ->
-                val unquoted = if (raw != null && raw != "null") {
-                    runCatching { JSONArray("[$raw]").getString(0) }.getOrNull()
-                } else {
-                    null
-                }
-                if (cont.isActive) cont.resume(unquoted)
+        """.trimIndent()
+        webView.evaluateJavascript(js) { raw ->
+            val unquoted = if (raw != null && raw != "null") {
+                runCatching { JSONArray("[$raw]").getString(0) }.getOrNull()
+            } else {
+                null
             }
+            if (cont.isActive) cont.resume(unquoted)
         }
     }
 }

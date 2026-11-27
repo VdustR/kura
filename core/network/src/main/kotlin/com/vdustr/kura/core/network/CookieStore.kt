@@ -12,9 +12,7 @@ interface CookieStore {
     fun flush()
 }
 
-class AndroidCookieStore(
-    private val cookieManager: CookieManager = CookieManager.getInstance(),
-) : CookieStore {
+class AndroidCookieStore(private val cookieManager: CookieManager = CookieManager.getInstance()) : CookieStore {
 
     init {
         cookieManager.setAcceptCookie(true)

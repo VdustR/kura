@@ -50,11 +50,7 @@ internal object DcardSexParser {
         return PostPage(items = items, nextCursor = nextCursor)
     }
 
-    suspend fun parsePostDetail(
-        rawJson: String,
-        summary: PostSummary,
-        mediaResolver: MediaResolver,
-    ): PostDetail {
+    suspend fun parsePostDetail(rawJson: String, summary: PostSummary, mediaResolver: MediaResolver): PostDetail {
         val dto = json.decodeFromString<DcardPostDto>(rawJson)
         val seen = LinkedHashSet<String>()
         val mediaItems = mutableListOf<MediaItem>()
