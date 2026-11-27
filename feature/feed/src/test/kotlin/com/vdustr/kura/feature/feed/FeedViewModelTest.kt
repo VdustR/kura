@@ -158,4 +158,39 @@ class FeedViewModelTest {
         assertEquals(SiteId.JKF_CLASSIC_BEAUTY, vm.uiState.value.selectedSite)
         assertEquals(listOf("10"), vm.uiState.value.posts.map { it.id })
     }
+
+    @Test
+    fun `verification required transitions to loaded posts after refresh`() = runTest {
+        var verified = false
+        val post = PostSummary("1", SiteId.DCARD_SEX, "sex", "Dcard Post", "匿名", "https://www.dcard.tw/f/sex/p/1")
+        val dynamicSource = object : SiteSource {
+            override val siteId: SiteId = SiteId.DCARD_SEX
+            override val defaultBoards: List<Board> = listOf(Board(SiteId.DCARD_SEX, "sex", "Dcard 西斯"))
+
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                return if (!verified) {
+                    SourceResult.Failure(
+                        FetchFailure.VerificationRequired(SiteId.DCARD_SEX, "https://www.dcard.tw/f/sex", "Cloudflare"),
+                    )
+                } else {
+                    SourceResult.Success(PostPage(listOf(post)))
+                }
+            }
+
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+                return SourceResult.Success(PostDetail(summary = summary))
+            }
+        }
+
+        val vm = FeedViewModel(dynamicSource)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.failure is FetchFailure.VerificationRequired)
+        assertTrue(vm.uiState.value.posts.isEmpty())
+
+        verified = true
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.failure)
+        assertEquals(listOf("1"), vm.uiState.value.posts.map { it.id })
+    }
 }
