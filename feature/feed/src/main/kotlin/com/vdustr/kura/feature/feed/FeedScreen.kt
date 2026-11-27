@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.ImageNotSupported
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -83,6 +84,7 @@ fun FeedScreen(
     onPostClick: (PostSummary) -> Unit,
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenVault: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val gridState = rememberLazyGridState()
@@ -136,6 +138,14 @@ fun FeedScreen(
                     }
                 },
                 actions = {
+                    if (onOpenVault != null) {
+                        IconButton(onClick = onOpenVault) {
+                            Icon(
+                                imageVector = Icons.Default.FolderSpecial,
+                                contentDescription = "離線 Vault",
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.refresh() }) {
                         Icon(
                             imageVector = Icons.Default.Refresh,

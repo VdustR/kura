@@ -1,0 +1,117 @@
+package com.vdustr.kura.core.download
+
+import android.content.Context
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.vdustr.kura.core.database.DownloadItemEntity
+import com.vdustr.kura.core.database.DownloadStatus
+import com.vdustr.kura.core.database.DownloadTaskEntity
+import com.vdustr.kura.core.database.KuraDatabase
+import com.vdustr.kura.core.model.PostDetail
+import com.vdustr.kura.core.model.SiteId
+
+class PostDownloadManager(
+    private val context: Context,
+    private val database: KuraDatabase,
+    private val vaultStorage: VaultStorage,
+) {
+    private val dao = database.downloadDao()
+
+    suspend fun enqueuePostDownload(detail: PostDetail) {
+        val summary = detail.summary
+        val postKey = postKey(summary.siteId, summary.id)
+        val now = System.currentTimeMillis()
+        val existingItems = dao.getItemsForTask(postKey).associateBy { it.mediaId }
+
+        val items = detail.mediaItems.mapIndexed { index, media ->
+            val prev = existingItems[media.id]
+            val alreadyCompleted = prev?.status == DownloadStatus.COMPLETED.name &&
+                vaultStorage.findLocalMediaFile(summary.siteId, summary.id, media.id) != null
+            DownloadItemEntity(
+                itemKey = "$postKey:${media.id}",
+                postKey = postKey,
+                mediaId = media.id,
+                itemIndex = index,
+                url = media.url,
+                refererPolicy = media.refererPolicy.name,
+                localFileName = if (alreadyCompleted) prev?.localFileName else null,
+                status = if (alreadyCompleted) DownloadStatus.COMPLETED.name else DownloadStatus.QUEUED.name,
+                errorMessage = null,
+            )
+        }
+
+        val completed = items.count { it.status == DownloadStatus.COMPLETED.name }
+        val status = if (items.isNotEmpty() && completed == items.size) {
+            DownloadStatus.COMPLETED.name
+        } else {
+            DownloadStatus.QUEUED.name
+        }
+
+        dao.upsertTask(
+            DownloadTaskEntity(
+                postKey = postKey,
+                siteId = summary.siteId.name,
+                boardKey = summary.boardKey,
+                postId = summary.id,
+                title = summary.title,
+                sourceUrl = summary.url,
+                coverUrl = summary.coverUrl ?: detail.mediaItems.firstOrNull()?.url,
+                totalCount = items.size,
+                completedCount = completed,
+                status = status,
+                createdAtMs = now,
+                updatedAtMs = now,
+            ),
+        )
+        dao.upsertItems(items)
+
+        if (status != DownloadStatus.COMPLETED.name) {
+            scheduleWorker(postKey)
+        }
+    }
+
+    suspend fun retryFailedItems(postKey: String) {
+        val task = dao.getTask(postKey) ?: return
+        val items = dao.getItemsForTask(postKey)
+        for (item in items) {
+            if (item.status == DownloadStatus.FAILED.name) {
+                dao.updateItemStatus(item.itemKey, DownloadStatus.QUEUED.name, null, null)
+            }
+        }
+        dao.upsertTask(
+            task.copy(
+                status = DownloadStatus.QUEUED.name,
+                updatedAtMs = System.currentTimeMillis(),
+            ),
+        )
+        scheduleWorker(postKey)
+    }
+
+    suspend fun deleteArchivedPost(postKey: String) {
+        val task = dao.getTask(postKey)
+        if (task != null) {
+            runCatching { SiteId.valueOf(task.siteId) }.getOrNull()?.let { siteId ->
+                vaultStorage.deletePost(siteId, task.postId)
+            }
+        }
+        dao.deleteItemsForTask(postKey)
+        dao.deleteTask(postKey)
+    }
+
+    private fun scheduleWorker(postKey: String) {
+        val work = OneTimeWorkRequestBuilder<PostDownloadWorker>()
+            .setInputData(Data.Builder().putString(PostDownloadWorker.KEY_POST_KEY, postKey).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "kura_dl_$postKey",
+            ExistingWorkPolicy.REPLACE,
+            work,
+        )
+    }
+
+    companion object {
+        fun postKey(siteId: SiteId, postId: String): String = "${siteId.name}:$postId"
+    }
+}

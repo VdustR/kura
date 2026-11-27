@@ -47,10 +47,13 @@ dependencies {
     implementation(project(":core:media-resolver"))
     implementation(project(":core:network"))
     implementation(project(":core:prefetch"))
+    implementation(project(":core:database"))
+    implementation(project(":core:download"))
     implementation(project(":source:api"))
     implementation(project(":source:ptt"))
     implementation(project(":feature:feed"))
     implementation(project(":feature:reader"))
+    implementation(project(":feature:vault"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

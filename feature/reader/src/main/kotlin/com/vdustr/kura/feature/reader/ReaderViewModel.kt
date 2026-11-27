@@ -3,6 +3,7 @@ package com.vdustr.kura.feature.reader
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
@@ -15,13 +16,21 @@ import kotlinx.coroutines.launch
 class ReaderViewModel(
     private val siteSource: SiteSource,
     private val summary: PostSummary,
+    private val initialDetail: PostDetail? = null,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ReaderUiState(summary = summary))
+    private val _uiState = MutableStateFlow(
+        ReaderUiState(
+            summary = summary,
+            detail = initialDetail,
+        ),
+    )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     init {
-        loadDetail()
+        if (initialDetail == null) {
+            loadDetail()
+        }
     }
 
     fun loadDetail() {
@@ -96,11 +105,15 @@ class ReaderViewModel(
     }
 
     companion object {
-        fun factory(siteSource: SiteSource, summary: PostSummary): ViewModelProvider.Factory =
+        fun factory(
+            siteSource: SiteSource,
+            summary: PostSummary,
+            initialDetail: PostDetail? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ReaderViewModel(siteSource, summary) as T
+                    return ReaderViewModel(siteSource, summary, initialDetail) as T
                 }
             }
     }
