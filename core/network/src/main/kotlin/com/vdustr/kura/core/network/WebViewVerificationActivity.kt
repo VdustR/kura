@@ -123,6 +123,11 @@ class WebViewVerificationActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         webViewRef?.destroy()
         webViewRef = null
@@ -227,7 +232,8 @@ private fun VerificationScreen(
 
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.userAgentString = KuraHttpClientFactory.KURA_USER_AGENT
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
 

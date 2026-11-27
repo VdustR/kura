@@ -61,7 +61,7 @@ class JkfSource(
                     return@withContext SourceResult.Failure(
                         FetchFailure.VerificationRequired(
                             siteId = siteId,
-                            verificationUrl = "${baseUrl.trimEnd('/')}/board/$activeBoard",
+                            verificationUrl = "${baseUrl.trimEnd('/')}/p/forum-$activeBoard-1.html",
                             reason = "$boardTitle 需要透過內建瀏覽器完成年齡或帳號驗證",
                         ),
                     )
@@ -81,7 +81,7 @@ class JkfSource(
                         boardKey = activeBoard,
                         title = dto.title,
                         author = dto.creatorName.ifBlank { "-" },
-                        url = "${baseUrl.trimEnd('/')}/board/$activeBoard/article/${dto.id}",
+                        url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
                         coverUrl = null,
                         imageCountHint = dto.imageCount,
                         publishedAtLabel = dto.publishDate?.take(10),
@@ -106,7 +106,7 @@ class JkfSource(
     ): SourceResult<PostDetail> = withContext(ioDispatcher) {
         val activeBoard = summary.boardKey.ifBlank { boardId }
         val apiUrl = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard/${summary.id}"
-        val webUrl = "${baseUrl.trimEnd('/')}/board/$activeBoard/article/${summary.id}"
+        val webUrl = "${baseUrl.trimEnd('/')}/p/thread-${summary.id}-1-1.html"
 
         try {
             val request = Request.Builder()
