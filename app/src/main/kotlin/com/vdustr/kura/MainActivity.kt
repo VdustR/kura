@@ -1,6 +1,7 @@
 package com.vdustr.kura
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -12,9 +13,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.network.WebViewVerificationContract
 import com.vdustr.kura.core.network.WebViewVerificationRequest
@@ -22,6 +25,9 @@ import com.vdustr.kura.feature.feed.FeedScreen
 import com.vdustr.kura.feature.feed.FeedViewModel
 import com.vdustr.kura.feature.reader.ReaderScreen
 import com.vdustr.kura.feature.reader.ReaderViewModel
+import com.vdustr.kura.feature.vault.VaultScreen
+import com.vdustr.kura.feature.vault.VaultViewModel
+import kotlinx.coroutines.launch
 
 private val KuraDarkColorScheme = darkColorScheme(
     primary = Color(0xFF7AA2F7),
@@ -32,6 +38,16 @@ private val KuraDarkColorScheme = darkColorScheme(
     onSurface = Color(0xFFF2F4F8),
     onSurfaceVariant = Color(0xFF9AA3B2),
 )
+
+private sealed interface AppScreen {
+    data object Feed : AppScreen
+    data object Vault : AppScreen
+    data class Reader(
+        val summary: PostSummary,
+        val offlineDetail: PostDetail? = null,
+        val returnToVault: Boolean = false,
+    ) : AppScreen
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,7 +62,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
-                var selectedPost by remember { mutableStateOf<PostSummary?>(null) }
+                var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Feed) }
+                val scope = rememberCoroutineScope()
 
                 val feedViewModel: FeedViewModel = viewModel(
                     factory = FeedViewModel.factory(siteSource),
@@ -58,56 +75,104 @@ class MainActivity : ComponentActivity() {
                     contract = WebViewVerificationContract(),
                 ) { completed ->
                     if (completed) {
-                        if (selectedPost != null) {
-                            activeReaderVm?.loadDetail()
-                        } else {
-                            feedViewModel.refresh()
+                        when (currentScreen) {
+                            is AppScreen.Reader -> activeReaderVm?.loadDetail()
+                            is AppScreen.Feed -> feedViewModel.refresh()
+                            is AppScreen.Vault -> Unit
                         }
                     }
                 }
 
-                val currentPost = selectedPost
-                if (currentPost == null) {
-                    FeedScreen(
-                        viewModel = feedViewModel,
-                        onPostClick = { post -> selectedPost = post },
-                        onRequestVerification = { url, siteName, reason ->
-                            verificationLauncher.launch(
-                                WebViewVerificationRequest(
-                                    url = url,
-                                    siteName = siteName,
-                                    reason = reason,
-                                ),
-                            )
-                        },
-                    )
-                } else {
-                    BackHandler {
-                        activeReaderVm = null
-                        selectedPost = null
+                when (val screen = currentScreen) {
+                    is AppScreen.Feed -> {
+                        FeedScreen(
+                            viewModel = feedViewModel,
+                            onPostClick = { post ->
+                                currentScreen = AppScreen.Reader(summary = post)
+                            },
+                            onOpenVault = {
+                                currentScreen = AppScreen.Vault
+                            },
+                            onRequestVerification = { url, siteName, reason ->
+                                verificationLauncher.launch(
+                                    WebViewVerificationRequest(
+                                        url = url,
+                                        siteName = siteName,
+                                        reason = reason,
+                                    ),
+                                )
+                            },
+                        )
                     }
-                    val readerViewModel: ReaderViewModel = viewModel(
-                        key = "reader-${currentPost.id}",
-                        factory = ReaderViewModel.factory(siteSource, currentPost),
-                    )
-                    activeReaderVm = readerViewModel
-                    ReaderScreen(
-                        viewModel = readerViewModel,
-                        smartPrefetcher = app.smartPrefetcher,
-                        onBack = {
+
+                    is AppScreen.Vault -> {
+                        BackHandler {
+                            currentScreen = AppScreen.Feed
+                        }
+                        val vaultViewModel: VaultViewModel = viewModel(
+                            factory = VaultViewModel.factory(
+                                downloadDao = app.database.downloadDao(),
+                                downloadManager = app.postDownloadManager,
+                                vaultStorage = app.vaultStorage,
+                            ),
+                        )
+                        VaultScreen(
+                            viewModel = vaultViewModel,
+                            onBack = { currentScreen = AppScreen.Feed },
+                            onOpenOfflinePost = { offlineDetail ->
+                                currentScreen = AppScreen.Reader(
+                                    summary = offlineDetail.summary,
+                                    offlineDetail = offlineDetail,
+                                    returnToVault = true,
+                                )
+                            },
+                        )
+                    }
+
+                    is AppScreen.Reader -> {
+                        val backAction = {
                             activeReaderVm = null
-                            selectedPost = null
-                        },
-                        onOpenInWebView = { url, siteName, reason ->
-                            verificationLauncher.launch(
-                                WebViewVerificationRequest(
-                                    url = url,
-                                    siteName = siteName,
-                                    reason = reason,
-                                ),
-                            )
-                        },
-                    )
+                            currentScreen = if (screen.returnToVault) AppScreen.Vault else AppScreen.Feed
+                        }
+                        BackHandler(onBack = backAction)
+
+                        val readerViewModel: ReaderViewModel = viewModel(
+                            key = "reader-${screen.summary.id}-${screen.offlineDetail != null}",
+                            factory = ReaderViewModel.factory(
+                                siteSource = siteSource,
+                                summary = screen.summary,
+                                initialDetail = screen.offlineDetail,
+                            ),
+                        )
+                        activeReaderVm = readerViewModel
+
+                        ReaderScreen(
+                            viewModel = readerViewModel,
+                            smartPrefetcher = app.smartPrefetcher,
+                            vaultMediaLocator = app.vaultStorage,
+                            isOfflineVault = screen.offlineDetail != null,
+                            onArchivePost = { detail ->
+                                scope.launch {
+                                    app.postDownloadManager.enqueuePostDownload(detail)
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "已加入離線封存佇列 (${detail.mediaItems.size}P)",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onBack = backAction,
+                            onOpenInWebView = { url, siteName, reason ->
+                                verificationLauncher.launch(
+                                    WebViewVerificationRequest(
+                                        url = url,
+                                        siteName = siteName,
+                                        reason = reason,
+                                    ),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

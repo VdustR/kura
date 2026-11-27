@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
@@ -92,6 +93,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.MediaItem
+import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.RefererPolicyInterceptor
 import com.vdustr.kura.core.prefetch.NoOpVaultMediaLocator
@@ -114,6 +116,8 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
     smartPrefetcher: SmartPrefetcher? = null,
     vaultMediaLocator: VaultMediaLocator = NoOpVaultMediaLocator,
+    isOfflineVault: Boolean = false,
+    onArchivePost: ((PostDetail) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val waterfallListState = rememberLazyListState()
@@ -175,17 +179,31 @@ fun ReaderScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (mediaItems.isNotEmpty()) {
+                                    val offlinePrefix = if (isOfflineVault) "離線封存 · " else ""
                                     Text(
-                                        text = "${mediaItems.size} 張圖片",
+                                        text = "$offlinePrefix${mediaItems.size} 張圖片",
                                         style = MaterialTheme.typography.labelSmall.merge(
                                             TextStyle(fontFeatureSettings = "tnum"),
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (isOfflineVault) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                     )
                                 }
                             }
                         },
                         actions = {
+                            val currentDetail = uiState.detail
+                            if (!isOfflineVault && currentDetail != null && onArchivePost != null && mediaItems.isNotEmpty()) {
+                                IconButton(onClick = { onArchivePost(currentDetail) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = "封存下載",
+                                    )
+                                }
+                            }
                             IconButton(onClick = { viewModel.toggleGalleryMode() }) {
                                 Icon(
                                     imageVector = if (uiState.galleryMode == GalleryMode.WATERFALL) {

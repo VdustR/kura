@@ -8,6 +8,10 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.vdustr.kura.core.database.KuraDatabase
+import com.vdustr.kura.core.download.DownloadDependenciesProvider
+import com.vdustr.kura.core.download.PostDownloadManager
+import com.vdustr.kura.core.download.VaultStorage
 import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
@@ -18,14 +22,26 @@ import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
 
-class KuraApplication : Application(), SingletonImageLoader.Factory {
+class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDependenciesProvider {
 
-    val okHttpClient: OkHttpClient by lazy {
+    override val okHttpClient: OkHttpClient by lazy {
         KuraHttpClientFactory.create()
     }
 
     val mediaResolver by lazy {
         DefaultMediaResolver()
+    }
+
+    override val database: KuraDatabase by lazy {
+        KuraDatabase.build(this)
+    }
+
+    override val vaultStorage: VaultStorage by lazy {
+        VaultStorage(this).apply { ensureNoMedia() }
+    }
+
+    val postDownloadManager: PostDownloadManager by lazy {
+        PostDownloadManager(this, database, vaultStorage)
     }
 
     val pttBeautySource: SiteSource by lazy {
@@ -60,6 +76,7 @@ class KuraApplication : Application(), SingletonImageLoader.Factory {
         SmartPrefetcher(
             mediaTarget = CoilMediaPrefetchTarget(this, imageLoader),
             policyChecker = AndroidNetworkPolicyChecker(this),
+            vaultLocator = vaultStorage,
         )
     }
 
