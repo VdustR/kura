@@ -52,6 +52,7 @@ dependencies {
     implementation(project(":source:api"))
     implementation(project(":source:ptt"))
     implementation(project(":source:jkf"))
+    implementation(project(":source:dcard"))
     implementation(project(":feature:feed"))
     implementation(project(":feature:reader"))
     implementation(project(":feature:vault"))
