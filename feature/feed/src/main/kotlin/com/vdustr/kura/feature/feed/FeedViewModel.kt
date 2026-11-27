@@ -17,21 +17,40 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class FeedViewModel(
-    private val siteSource: SiteSource,
-    private val boardKey: String = siteSource.defaultBoards.firstOrNull()?.boardKey ?: "Beauty",
+    private val sources: Map<SiteId, SiteSource>,
+    initialSite: SiteId = sources.keys.firstOrNull() ?: SiteId.PTT_BEAUTY,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(FeedUiState(selectedSite = siteSource.siteId))
+    constructor(
+        siteSource: SiteSource,
+        boardKey: String = siteSource.defaultBoards.firstOrNull()?.boardKey ?: "Beauty",
+    ) : this(
+        sources = mapOf(siteSource.siteId to siteSource),
+        initialSite = siteSource.siteId,
+    )
+
+    private val _uiState = MutableStateFlow(
+        FeedUiState(
+            selectedSite = initialSite,
+            supportedSites = sources.keys,
+        ),
+    )
     val uiState: StateFlow<FeedUiState> = _uiState.asStateFlow()
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
+
+    private fun activeSource(): SiteSource? = sources[_uiState.value.selectedSite]
+    private fun activeBoardKey(): String =
+        activeSource()?.defaultBoards?.firstOrNull()?.boardKey ?: "Beauty"
 
     init {
         loadInitial()
     }
 
     fun loadInitial() {
+        val source = activeSource() ?: return
+        val boardKey = activeBoardKey()
         if (_uiState.value.isLoadingInitial) return
         cancelAllEnrichments()
         _uiState.update {
@@ -43,7 +62,7 @@ class FeedViewModel(
             )
         }
         viewModelScope.launch {
-            when (val result = siteSource.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
+            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
                 is SourceResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -69,6 +88,8 @@ class FeedViewModel(
     }
 
     fun refresh() {
+        val source = activeSource() ?: return
+        val boardKey = activeBoardKey()
         if (_uiState.value.isRefreshing || _uiState.value.isLoadingInitial) return
         cancelAllEnrichments()
         _uiState.update {
@@ -80,7 +101,7 @@ class FeedViewModel(
             )
         }
         viewModelScope.launch {
-            when (val result = siteSource.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
+            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
                 is SourceResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -104,13 +125,15 @@ class FeedViewModel(
     }
 
     fun loadMore() {
+        val source = activeSource() ?: return
+        val boardKey = activeBoardKey()
         val state = _uiState.value
         val cursor = state.nextCursor ?: return
         if (state.isLoadingMore || state.isLoadingInitial || state.isRefreshing) return
 
         _uiState.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch {
-            when (val result = siteSource.fetchBoardPosts(boardKey = boardKey, cursor = cursor)) {
+            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = cursor)) {
                 is SourceResult.Success -> {
                     _uiState.update { current ->
                         val existingIds = current.posts.mapTo(HashSet()) { it.id }
@@ -175,10 +198,11 @@ class FeedViewModel(
         }
 
         for (post in candidates) {
+            val source = activeSource() ?: break
             val job = viewModelScope.launch {
                 try {
                     val result = enrichmentSemaphore.withPermit {
-                        siteSource.fetchPostDetail(post)
+                        source.fetchPostDetail(post)
                     }
                     when (result) {
                         is SourceResult.Success -> {
@@ -222,7 +246,22 @@ class FeedViewModel(
     }
 
     fun selectSite(siteId: SiteId) {
-        _uiState.update { it.copy(selectedSite = siteId) }
+        if (siteId == _uiState.value.selectedSite || !sources.containsKey(siteId)) return
+        cancelAllEnrichments()
+        _uiState.update {
+            it.copy(
+                selectedSite = siteId,
+                posts = emptyList(),
+                nextCursor = null,
+                isLoadingInitial = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+                enrichingIds = emptySet(),
+                enrichedIds = emptySet(),
+                failure = null,
+            )
+        }
+        loadInitial()
     }
 
     private fun cancelAllEnrichments() {
@@ -233,12 +272,15 @@ class FeedViewModel(
     companion object {
         private const val PREFETCH_AHEAD_POSTS = 4
 
-        fun factory(siteSource: SiteSource): ViewModelProvider.Factory =
+        fun factory(sources: Map<SiteId, SiteSource>): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return FeedViewModel(siteSource) as T
+                    return FeedViewModel(sources) as T
                 }
             }
+
+        fun factory(siteSource: SiteSource): ViewModelProvider.Factory =
+            factory(mapOf(siteSource.siteId to siteSource))
     }
 }

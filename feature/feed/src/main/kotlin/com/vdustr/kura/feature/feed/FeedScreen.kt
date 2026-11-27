@@ -131,7 +131,7 @@ fun FeedScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "PTT 表特",
+                            text = uiState.selectedSite.displayName,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -167,11 +167,8 @@ fun FeedScreen(
         ) {
             SiteFilterRow(
                 selectedSite = uiState.selectedSite,
-                onSelectSite = { site ->
-                    if (site == SiteId.PTT_BEAUTY) {
-                        viewModel.selectSite(site)
-                    }
-                },
+                supportedSites = uiState.supportedSites,
+                onSelectSite = { site -> viewModel.selectSite(site) },
             )
             HorizontalDivider(color = HairlineDivider, thickness = 1.dp)
 
@@ -255,6 +252,7 @@ fun FeedScreen(
 @Composable
 private fun SiteFilterRow(
     selectedSite: SiteId,
+    supportedSites: Set<SiteId>,
     onSelectSite: (SiteId) -> Unit,
 ) {
     Row(
@@ -265,7 +263,7 @@ private fun SiteFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SiteId.entries.forEach { site ->
-            val supported = site == SiteId.PTT_BEAUTY
+            val supported = site in supportedSites
             val label = if (supported) site.displayName else "${site.displayName} (即將支援)"
             FilterChip(
                 selected = site == selectedSite,
