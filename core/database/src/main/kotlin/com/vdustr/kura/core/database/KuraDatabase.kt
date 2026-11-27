@@ -21,12 +21,10 @@ abstract class KuraDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
 
     companion object {
-        fun build(context: Context): KuraDatabase {
-            return Room.databaseBuilder(
-                context.applicationContext,
-                KuraDatabase::class.java,
-                "kura.db",
-            ).build()
-        }
+        fun build(context: Context): KuraDatabase = Room.databaseBuilder(
+            context.applicationContext,
+            KuraDatabase::class.java,
+            "kura.db",
+        ).build()
     }
 }

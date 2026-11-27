@@ -10,11 +10,7 @@ import org.jsoup.Jsoup
 
 object PttBeautyParser {
 
-    fun parseBoardPage(
-        html: String,
-        boardKey: String,
-        baseUrl: String = DEFAULT_BASE_URL,
-    ): PostPage {
+    fun parseBoardPage(html: String, boardKey: String, baseUrl: String = DEFAULT_BASE_URL): PostPage {
         val doc = Jsoup.parse(html, baseUrl)
         val container = doc.selectFirst("div.r-list-container")
         val posts = mutableListOf<PostSummary>()
@@ -63,11 +59,7 @@ object PttBeautyParser {
         )
     }
 
-    suspend fun parsePostDetail(
-        html: String,
-        summary: PostSummary,
-        mediaResolver: MediaResolver,
-    ): PostDetail {
+    suspend fun parsePostDetail(html: String, summary: PostSummary, mediaResolver: MediaResolver): PostDetail {
         val doc = Jsoup.parse(html, summary.url)
         val mainContent = doc.selectFirst("#main-content")?.clone()
             ?: return PostDetail(summary = summary)

@@ -46,24 +46,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
-data class WebViewVerificationRequest(
-    val url: String,
-    val siteName: String,
-    val reason: String,
-)
+data class WebViewVerificationRequest(val url: String, val siteName: String, val reason: String)
 
 class WebViewVerificationContract : ActivityResultContract<WebViewVerificationRequest, Boolean>() {
-    override fun createIntent(context: Context, input: WebViewVerificationRequest): Intent {
-        return Intent(context, WebViewVerificationActivity::class.java).apply {
+    override fun createIntent(context: Context, input: WebViewVerificationRequest): Intent =
+        Intent(context, WebViewVerificationActivity::class.java).apply {
             putExtra(EXTRA_URL, input.url)
             putExtra(EXTRA_SITE_NAME, input.siteName)
             putExtra(EXTRA_REASON, input.reason)
         }
-    }
 
-    override fun parseResult(resultCode: Int, intent: Intent?): Boolean {
-        return resultCode == Activity.RESULT_OK
-    }
+    override fun parseResult(resultCode: Int, intent: Intent?): Boolean = resultCode == Activity.RESULT_OK
 
     companion object {
         const val EXTRA_URL = "extra_url"
@@ -245,10 +238,7 @@ private fun VerificationScreen(
                     }
 
                     webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val scheme = request?.url?.scheme?.lowercase()
                             return scheme != "http" && scheme != "https"
                         }

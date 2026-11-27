@@ -37,9 +37,8 @@ private class FakeFeedSiteSource(
     )
     var detailCalls = mutableListOf<String>()
 
-    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-        return pages[cursor] ?: SourceResult.Failure(FetchFailure.NetworkError("missing page"))
-    }
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+        pages[cursor] ?: SourceResult.Failure(FetchFailure.NetworkError("missing page"))
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         detailCalls.add(summary.id)
@@ -171,19 +170,17 @@ class FeedViewModelTest {
             override val siteId: SiteId = SiteId.DCARD_SEX
             override val defaultBoards: List<Board> = listOf(Board(SiteId.DCARD_SEX, "sex", "Dcard 西斯"))
 
-            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-                return if (!verified) {
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+                if (!verified) {
                     SourceResult.Failure(
                         FetchFailure.VerificationRequired(SiteId.DCARD_SEX, "https://www.dcard.tw/f/sex", "Cloudflare"),
                     )
                 } else {
                     SourceResult.Success(PostPage(listOf(post)))
                 }
-            }
 
-            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
-                return SourceResult.Success(PostDetail(summary = summary))
-            }
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> =
+                SourceResult.Success(PostDetail(summary = summary))
         }
 
         val vm = FeedViewModel(dynamicSource)
@@ -233,9 +230,8 @@ class FeedViewModelTest {
             override val siteId: SiteId = SiteId.PTT_BEAUTY
             override val defaultBoards: List<Board> = listOf(Board(SiteId.PTT_BEAUTY, "Beauty", "PTT 表特"))
 
-            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-                return SourceResult.Success(PostPage(posts))
-            }
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+                SourceResult.Success(PostPage(posts))
 
             override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
                 try {

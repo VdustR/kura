@@ -43,70 +43,66 @@ class JkfSource(
         ),
     )
 
-    override suspend fun fetchBoardPosts(
-        boardKey: String,
-        cursor: String?,
-    ): SourceResult<PostPage> = withContext(ioDispatcher) {
-        val activeBoard = boardKey.ifBlank { boardId }
-        val offset = cursor?.toIntOrNull() ?: 0
-        val url = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard" +
-            "?Paging.Limit=$PAGE_LIMIT&Paging.Offset=$offset"
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+        withContext(ioDispatcher) {
+            val activeBoard = boardKey.ifBlank { boardId }
+            val offset = cursor?.toIntOrNull() ?: 0
+            val url = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard" +
+                "?Paging.Limit=$PAGE_LIMIT&Paging.Offset=$offset"
 
-        try {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .build()
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .build()
 
-            okHttpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
-                    return@withContext SourceResult.Failure(
-                        FetchFailure.VerificationRequired(
+                okHttpClient.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
+                        return@withContext SourceResult.Failure(
+                            FetchFailure.VerificationRequired(
+                                siteId = siteId,
+                                verificationUrl = "${baseUrl.trimEnd('/')}/p/forum-$activeBoard-1.html",
+                                reason = "$boardTitle 需要透過內建瀏覽器完成年齡或帳號驗證",
+                            ),
+                        )
+                    }
+                    if (!response.isSuccessful) {
+                        return@withContext SourceResult.Failure(
+                            FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
+                        )
+                    }
+
+                    val parsed = json.decodeFromString<JkfListResponse>(body)
+                    val articles = parsed.content?.articles.orEmpty()
+                    val items = articles.map { dto ->
+                        PostSummary(
+                            id = dto.id.toString(),
                             siteId = siteId,
-                            verificationUrl = "${baseUrl.trimEnd('/')}/p/forum-$activeBoard-1.html",
-                            reason = "$boardTitle 需要透過內建瀏覽器完成年齡或帳號驗證",
-                        ),
-                    )
+                            boardKey = activeBoard,
+                            title = dto.title,
+                            author = dto.creatorName.ifBlank { "-" },
+                            url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
+                            coverUrl = null,
+                            imageCountHint = dto.imageCount,
+                            publishedAtLabel = dto.publishDate?.take(10),
+                        )
+                    }
+                    val nextCursor = if (articles.size >= PAGE_LIMIT) {
+                        (offset + articles.size).toString()
+                    } else {
+                        null
+                    }
+                    SourceResult.Success(PostPage(items = items, nextCursor = nextCursor))
                 }
-                if (!response.isSuccessful) {
-                    return@withContext SourceResult.Failure(
-                        FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
-                    )
-                }
-
-                val parsed = json.decodeFromString<JkfListResponse>(body)
-                val articles = parsed.content?.articles.orEmpty()
-                val items = articles.map { dto ->
-                    PostSummary(
-                        id = dto.id.toString(),
-                        siteId = siteId,
-                        boardKey = activeBoard,
-                        title = dto.title,
-                        author = dto.creatorName.ifBlank { "-" },
-                        url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
-                        coverUrl = null,
-                        imageCountHint = dto.imageCount,
-                        publishedAtLabel = dto.publishDate?.take(10),
-                    )
-                }
-                val nextCursor = if (articles.size >= PAGE_LIMIT) {
-                    (offset + articles.size).toString()
-                } else {
-                    null
-                }
-                SourceResult.Success(PostPage(items = items, nextCursor = nextCursor))
+            } catch (e: IOException) {
+                SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
+            } catch (e: Exception) {
+                SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
             }
-        } catch (e: IOException) {
-            SourceResult.Failure(FetchFailure.NetworkError(e.message ?: "Network error"))
-        } catch (e: Exception) {
-            SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
         }
-    }
 
-    override suspend fun fetchPostDetail(
-        summary: PostSummary,
-    ): SourceResult<PostDetail> {
+    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         val activeBoard = summary.boardKey.ifBlank { boardId }
         val webUrl = "${baseUrl.trimEnd('/')}/p/thread-${summary.id}-1-1.html"
 
@@ -187,7 +183,9 @@ class JkfSource(
 
                     val parsed = json.decodeFromString<JkfDetailResponse>(body)
                     val article = parsed.content?.article
-                        ?: return@withContext SourceResult.Failure(FetchFailure.ParseError("Missing JKF article payload"))
+                        ?: return@withContext SourceResult.Failure(
+                            FetchFailure.ParseError("Missing JKF article payload"),
+                        )
 
                     val candidates = mutableListOf<String>()
                     if (article.content.isNotBlank()) {

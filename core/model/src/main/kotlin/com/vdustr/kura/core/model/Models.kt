@@ -12,12 +12,7 @@ enum class SiteId(val displayName: String) {
 }
 
 @Serializable
-data class Board(
-    val siteId: SiteId,
-    val boardKey: String,
-    val title: String,
-    val isAdult: Boolean = true,
-)
+data class Board(val siteId: SiteId, val boardKey: String, val title: String, val isAdult: Boolean = true)
 
 @Serializable
 data class PostSummary(
@@ -51,15 +46,13 @@ data class MediaItem(
 )
 
 @Serializable
-data class BrowserImageRequest(
-    val url: String,
-    val refererUrl: String? = null,
-)
+data class BrowserImageRequest(val url: String, val refererUrl: String? = null)
 
 @Serializable
 enum class RefererPolicy {
     /** Strip Referer header (required for Imgur to avoid HTTP 403). */
     NONE,
+
     /** Send source origin Referer if required by host. */
     SOURCE_ORIGIN,
 }
@@ -73,22 +66,11 @@ data class PostDetail(
 
 /** Explicit typed failures surfaced to UI without hiding verification gates. */
 sealed interface FetchFailure {
-    data class VerificationRequired(
-        val siteId: SiteId,
-        val verificationUrl: String,
-        val reason: String,
-    ) : FetchFailure
+    data class VerificationRequired(val siteId: SiteId, val verificationUrl: String, val reason: String) : FetchFailure
 
-    data class HttpError(
-        val statusCode: Int,
-        val message: String,
-    ) : FetchFailure
+    data class HttpError(val statusCode: Int, val message: String) : FetchFailure
 
-    data class NetworkError(
-        val message: String,
-    ) : FetchFailure
+    data class NetworkError(val message: String) : FetchFailure
 
-    data class ParseError(
-        val message: String,
-    ) : FetchFailure
+    data class ParseError(val message: String) : FetchFailure
 }

@@ -22,9 +22,8 @@ class SmartPrefetcherTest {
             }
         }
         val vaultLocator = object : VaultMediaLocator {
-            override fun findLocalMediaFile(siteId: SiteId, postId: String, mediaId: String): File? {
-                return if (mediaId == "m2") File("/tmp/fake-m2.jpg") else null
-            }
+            override fun findLocalMediaFile(siteId: SiteId, postId: String, mediaId: String): File? =
+                if (mediaId == "m2") File("/tmp/fake-m2.jpg") else null
         }
         val prefetcher = SmartPrefetcher(
             mediaTarget = target,

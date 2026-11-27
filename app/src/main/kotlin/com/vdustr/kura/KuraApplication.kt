@@ -27,7 +27,10 @@ import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
 
-class KuraApplication : Application(), SingletonImageLoader.Factory, DownloadDependenciesProvider {
+class KuraApplication :
+    Application(),
+    SingletonImageLoader.Factory,
+    DownloadDependenciesProvider {
 
     override val okHttpClient: OkHttpClient by lazy {
         KuraHttpClientFactory.create(context = this)

@@ -21,16 +21,12 @@ interface NetworkPolicyChecker {
     fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean
 }
 
-class AndroidNetworkPolicyChecker(
-    private val context: Context,
-) : NetworkPolicyChecker {
+class AndroidNetworkPolicyChecker(private val context: Context) : NetworkPolicyChecker {
 
-    override fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean {
-        return when (mode) {
-            NetworkPrefetchMode.DISABLED -> false
-            NetworkPrefetchMode.ALWAYS -> isConnected()
-            NetworkPrefetchMode.WIFI_ONLY -> isUnmeteredOrWifi()
-        }
+    override fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean = when (mode) {
+        NetworkPrefetchMode.DISABLED -> false
+        NetworkPrefetchMode.ALWAYS -> isConnected()
+        NetworkPrefetchMode.WIFI_ONLY -> isUnmeteredOrWifi()
     }
 
     private fun isConnected(): Boolean {

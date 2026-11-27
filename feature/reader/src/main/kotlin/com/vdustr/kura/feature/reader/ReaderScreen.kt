@@ -197,7 +197,11 @@ fun ReaderScreen(
                         },
                         actions = {
                             val currentDetail = uiState.detail
-                            if (!isOfflineVault && currentDetail != null && onArchivePost != null && mediaItems.isNotEmpty()) {
+                            if (!isOfflineVault &&
+                                currentDetail != null &&
+                                onArchivePost != null &&
+                                mediaItems.isNotEmpty()
+                            ) {
                                 IconButton(onClick = { onArchivePost(currentDetail) }) {
                                     Icon(
                                         imageVector = Icons.Default.Download,
@@ -714,11 +718,7 @@ private fun FullscreenMediaViewer(
 }
 
 @Composable
-private fun MediaErrorCard(
-    item: MediaItem,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun MediaErrorCard(item: MediaItem, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val host = remember(item.url) { Uri.parse(item.url).host ?: "unknown host" }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

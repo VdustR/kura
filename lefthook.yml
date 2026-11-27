@@ -1,0 +1,5 @@
+pre-commit:
+  commands:
+    spotless:
+      glob: "*.{kt,kts}"
+      run: JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew spotlessCheck --daemon

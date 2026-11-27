@@ -9,6 +9,8 @@
 - **Local SDK:** `local.properties` (gitignored) must contain `sdk.dir=/Users/v/Library/Android/sdk`.
 - **Verification commands:**
   - Build & unit tests: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug testDebugUnitTest`
+  - Format & lint check: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew spotlessApply spotlessCheck`
+  - Git hooks (Lefthook): run `lefthook install` once per clone to enable pre-commit `spotlessCheck`.
   - Emulator visual/UI verification: AVD `android_lab` is available via `$ANDROID_HOME/emulator/emulator -avd android_lab`.
 
 ## Project Rules

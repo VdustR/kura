@@ -13,30 +13,22 @@ import kotlinx.coroutines.sync.withLock
  * Allows Feed cover/[nP] enrichment and Reader opening to share the same fetched [PostDetail]
  * without issuing duplicate network requests.
  */
-class CachingSiteSource(
-    private val delegate: SiteSource,
-    private val maxDetailEntries: Int = 120,
-) : SiteSource {
+class CachingSiteSource(private val delegate: SiteSource, private val maxDetailEntries: Int = 120) : SiteSource {
 
     override val siteId: SiteId get() = delegate.siteId
     override val defaultBoards: List<Board> get() = delegate.defaultBoards
 
     private val mutex = Mutex()
     private val detailCache = object : LinkedHashMap<String, PostDetail>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PostDetail>?): Boolean {
-            return size > maxDetailEntries
-        }
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PostDetail>?): Boolean =
+            size > maxDetailEntries
     }
     private val inFlight = mutableMapOf<String, CompletableDeferred<SourceResult<PostDetail>>>()
 
-    override suspend fun fetchBoardPosts(
-        boardKey: String,
-        cursor: String?,
-    ): SourceResult<PostPage> = delegate.fetchBoardPosts(boardKey, cursor)
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+        delegate.fetchBoardPosts(boardKey, cursor)
 
-    override suspend fun fetchPostDetail(
-        summary: PostSummary,
-    ): SourceResult<PostDetail> {
+    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         val key = "${summary.siteId.name}:${summary.boardKey}:${summary.id}"
         var owner = false
         val deferred: CompletableDeferred<SourceResult<PostDetail>> = mutex.withLock {

@@ -75,7 +75,9 @@ class PttBeautySourceTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
-                .setBody("<form action=\"/ask/over18\" method=\"post\"><button name=\"yes\" value=\"yes\">Yes</button></form>"),
+                .setBody(
+                    "<form action=\"/ask/over18\" method=\"post\"><button name=\"yes\" value=\"yes\">Yes</button></form>",
+                ),
         )
 
         val result = source.fetchBoardPosts("Beauty")

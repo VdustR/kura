@@ -35,10 +35,7 @@ class PttBeautySource(
         ),
     )
 
-    override suspend fun fetchBoardPosts(
-        boardKey: String,
-        cursor: String?,
-    ): SourceResult<PostPage> {
+    override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
         val targetUrl = if (cursor != null) {
             PttBeautyParser.resolveUrl(baseUrl, cursor)
         } else {
@@ -60,9 +57,7 @@ class PttBeautySource(
         }
     }
 
-    override suspend fun fetchPostDetail(
-        summary: PostSummary,
-    ): SourceResult<PostDetail> {
+    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         val targetUrl = PttBeautyParser.resolveUrl(baseUrl, summary.url)
         return fetchHtml(targetUrl) { finalUrl, html ->
             if (PttBeautyParser.isOver18Gate(finalUrl, html)) {

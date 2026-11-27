@@ -50,12 +50,7 @@ interface DownloadDao {
     @Query(
         "UPDATE download_items SET status = :status, localFileName = :localFileName, errorMessage = :errorMessage WHERE itemKey = :itemKey",
     )
-    suspend fun updateItemStatus(
-        itemKey: String,
-        status: String,
-        localFileName: String?,
-        errorMessage: String?,
-    )
+    suspend fun updateItemStatus(itemKey: String, status: String, localFileName: String?, errorMessage: String?)
 
     @Query("DELETE FROM download_items WHERE postKey = :postKey")
     suspend fun deleteItemsForTask(postKey: String)

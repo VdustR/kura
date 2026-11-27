@@ -51,9 +51,7 @@ class HostRateLimiter(
     }
 }
 
-class RateLimitInterceptor(
-    private val rateLimiter: HostRateLimiter,
-) : Interceptor {
+class RateLimitInterceptor(private val rateLimiter: HostRateLimiter) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         return rateLimiter.withPermit(request.url.host) {

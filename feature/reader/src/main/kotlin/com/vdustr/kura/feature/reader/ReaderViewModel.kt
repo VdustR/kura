@@ -109,12 +109,10 @@ class ReaderViewModel(
             siteSource: SiteSource,
             summary: PostSummary,
             initialDetail: PostDetail? = null,
-        ): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ReaderViewModel(siteSource, summary, initialDetail) as T
-                }
-            }
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ReaderViewModel(siteSource, summary, initialDetail) as T
+        }
     }
 }

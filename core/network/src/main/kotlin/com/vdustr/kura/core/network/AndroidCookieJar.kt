@@ -8,9 +8,7 @@ import okhttp3.HttpUrl
  * OkHttp [CookieJar] backed by [CookieStore] (and in production, [android.webkit.CookieManager])
  * so OkHttp and the in-app WebView share cookies such as `over18=1` and `cf_clearance`.
  */
-class AndroidCookieJar(
-    private val cookieStore: CookieStore,
-) : CookieJar {
+class AndroidCookieJar(private val cookieStore: CookieStore) : CookieJar {
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (cookies.isEmpty()) return
