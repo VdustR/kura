@@ -11,13 +11,17 @@ import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -192,5 +196,77 @@ class FeedViewModelTest {
         advanceUntilIdle()
         assertNull(vm.uiState.value.failure)
         assertEquals(listOf("1"), vm.uiState.value.posts.map { it.id })
+    }
+
+    @Test
+    fun `fast scrolling debounces enrichment and skips scrolled-past posts`() = runTest {
+        val posts = (1..12).map { i ->
+            PostSummary("$i", SiteId.PTT_BEAUTY, "Beauty", "Post $i", "a", "https://ptt.cc/$i")
+        }
+        val source = FakeFeedSiteSource(
+            pages = mapOf(null to SourceResult.Success(PostPage(posts))),
+        )
+
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+
+        vm.onVisiblePostsChanged(listOf("1"))
+        advanceTimeBy(50)
+        runCurrent()
+        assertTrue(source.detailCalls.isEmpty())
+
+        vm.onVisiblePostsChanged(listOf("10"))
+        advanceUntilIdle()
+
+        assertFalse("1" in source.detailCalls)
+        assertTrue("10" in source.detailCalls)
+        assertTrue("8" in source.detailCalls)
+    }
+
+    @Test
+    fun `scrolling past behind buffer aborts in-flight enrichment immediately while keeping behind offset`() = runTest {
+        val posts = (1..12).map { i ->
+            PostSummary("$i", SiteId.PTT_BEAUTY, "Beauty", "Post $i", "a", "https://ptt.cc/$i")
+        }
+        val cancelledIds = mutableListOf<String>()
+        val slowSource = object : SiteSource {
+            override val siteId: SiteId = SiteId.PTT_BEAUTY
+            override val defaultBoards: List<Board> = listOf(Board(SiteId.PTT_BEAUTY, "Beauty", "PTT 表特"))
+
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                return SourceResult.Success(PostPage(posts))
+            }
+
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+                try {
+                    delay(5_000)
+                    return SourceResult.Success(PostDetail(summary = summary))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    cancelledIds.add(summary.id)
+                    throw e
+                }
+            }
+        }
+
+        val vm = FeedViewModel(slowSource)
+        advanceUntilIdle()
+
+        // Start enrichments for window 1..5 (visible: 1)
+        vm.onVisiblePostsChanged(listOf("1"))
+        advanceTimeBy(200)
+        runCurrent()
+        assertTrue("1" in vm.uiState.value.enrichingIds)
+        assertTrue("4" in vm.uiState.value.enrichingIds)
+
+        // Scroll to 6 -> window becomes 4..10; "1" is outside -2 behind buffer and must abort immediately,
+        // while "4" stays alive inside the -2 behind buffer.
+        vm.onVisiblePostsChanged(listOf("6"))
+        runCurrent()
+        assertTrue("1" in cancelledIds)
+        assertFalse("1" in vm.uiState.value.enrichingIds)
+        assertFalse("4" in cancelledIds)
+        assertTrue("4" in vm.uiState.value.enrichingIds)
+
+        advanceUntilIdle()
     }
 }

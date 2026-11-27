@@ -8,6 +8,7 @@ import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,7 @@ class FeedViewModel(
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
+    private var pendingEnrichJob: Job? = null
 
     private fun activeSource(): SiteSource? = sources[_uiState.value.selectedSite]
     private fun activeBoardKey(): String =
@@ -158,8 +160,10 @@ class FeedViewModel(
     }
 
     /**
-     * Lazily enriches visible posts + the next 4 upcoming posts with their first-image cover
-     * and image count (`[nP]`), cancelling out-of-window enrichment jobs as the user scrolls.
+     * Lazily enriches visible posts within a bidirectional buffer (`visible - 2 .. visible + 4`)
+     * with their first-image cover and image count (`[nP]`). Out-of-window enrichment jobs are
+     * cancelled immediately on scroll, while new enrichment starts are debounced by 150ms so
+     * fast flings do not spin up wasted WebView/network work.
      */
     fun onVisiblePostsChanged(visibleIds: List<String>) {
         if (visibleIds.isEmpty()) return
@@ -171,7 +175,7 @@ class FeedViewModel(
         val visibleIndices = posts.indices.filter { posts[it].id in visibleSet }
         if (visibleIndices.isEmpty()) return
 
-        val minIdx = visibleIndices.min()
+        val minIdx = (visibleIndices.min() - PREFETCH_BEHIND_POSTS).coerceAtLeast(0)
         val maxIdx = (visibleIndices.max() + PREFETCH_AHEAD_POSTS).coerceAtMost(posts.lastIndex)
         val windowPosts = posts.subList(minIdx, maxIdx + 1)
         val windowIds = windowPosts.mapTo(HashSet()) { it.id }
@@ -186,62 +190,68 @@ class FeedViewModel(
             }
         }
 
-        val candidates = windowPosts.filter { post ->
-            post.id !in _uiState.value.enrichedIds &&
-                post.id !in _uiState.value.enrichingIds &&
-                !enrichmentJobs.containsKey(post.id)
-        }
-        if (candidates.isEmpty()) return
-
-        _uiState.update { current ->
-            current.copy(enrichingIds = current.enrichingIds + candidates.map { it.id })
-        }
-
-        for (post in candidates) {
-            val source = activeSource() ?: break
-            val job = viewModelScope.launch {
-                try {
-                    val result = enrichmentSemaphore.withPermit {
-                        source.fetchPostDetail(post)
-                    }
-                    when (result) {
-                        is SourceResult.Success -> {
-                            val detail = result.data
-                            val coverUrl = detail.mediaItems.firstOrNull()?.url
-                            val count = detail.mediaItems.size
-                            _uiState.update { current ->
-                                val updatedPosts = current.posts.map { item ->
-                                    if (item.id == post.id) {
-                                        item.copy(
-                                            coverUrl = coverUrl ?: item.coverUrl,
-                                            imageCountHint = count,
-                                        )
-                                    } else {
-                                        item
-                                    }
-                                }
-                                current.copy(
-                                    posts = updatedPosts,
-                                    enrichingIds = current.enrichingIds - post.id,
-                                    enrichedIds = current.enrichedIds + post.id,
-                                )
-                            }
-                        }
-                        is SourceResult.Failure -> {
-                            _uiState.update { current ->
-                                current.copy(enrichingIds = current.enrichingIds - post.id)
-                            }
-                        }
-                    }
-                } catch (_: CancellationException) {
-                    _uiState.update { current ->
-                        current.copy(enrichingIds = current.enrichingIds - post.id)
-                    }
-                } finally {
-                    enrichmentJobs.remove(post.id)
-                }
+        pendingEnrichJob?.cancel()
+        pendingEnrichJob = viewModelScope.launch {
+            delay(ENRICH_DEBOUNCE_MS)
+            val currentState = _uiState.value
+            val currentPostsById = currentState.posts.associateBy { it.id }
+            val candidates = windowIds.mapNotNull { currentPostsById[it] }.filter { post ->
+                post.id !in currentState.enrichedIds &&
+                    post.id !in currentState.enrichingIds &&
+                    !enrichmentJobs.containsKey(post.id)
             }
-            enrichmentJobs[post.id] = job
+            if (candidates.isEmpty()) return@launch
+
+            _uiState.update { current ->
+                current.copy(enrichingIds = current.enrichingIds + candidates.map { it.id })
+            }
+
+            for (post in candidates) {
+                val source = activeSource() ?: break
+                val job = viewModelScope.launch {
+                    try {
+                        val result = enrichmentSemaphore.withPermit {
+                            source.fetchPostDetail(post)
+                        }
+                        when (result) {
+                            is SourceResult.Success -> {
+                                val detail = result.data
+                                val coverUrl = detail.mediaItems.firstOrNull()?.url
+                                val count = detail.mediaItems.size
+                                _uiState.update { current ->
+                                    val updatedPosts = current.posts.map { item ->
+                                        if (item.id == post.id) {
+                                            item.copy(
+                                                coverUrl = coverUrl ?: item.coverUrl,
+                                                imageCountHint = count,
+                                            )
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                    current.copy(
+                                        posts = updatedPosts,
+                                        enrichingIds = current.enrichingIds - post.id,
+                                        enrichedIds = current.enrichedIds + post.id,
+                                    )
+                                }
+                            }
+                            is SourceResult.Failure -> {
+                                _uiState.update { current ->
+                                    current.copy(enrichingIds = current.enrichingIds - post.id)
+                                }
+                            }
+                        }
+                    } catch (_: CancellationException) {
+                        _uiState.update { current ->
+                            current.copy(enrichingIds = current.enrichingIds - post.id)
+                        }
+                    } finally {
+                        enrichmentJobs.remove(post.id)
+                    }
+                }
+                enrichmentJobs[post.id] = job
+            }
         }
     }
 
@@ -265,13 +275,17 @@ class FeedViewModel(
     }
 
     private fun cancelAllEnrichments() {
+        pendingEnrichJob?.cancel()
+        pendingEnrichJob = null
         val jobs = enrichmentJobs.values.toList()
         enrichmentJobs.clear()
         jobs.forEach { it.cancel() }
     }
 
     companion object {
+        private const val PREFETCH_BEHIND_POSTS = 2
         private const val PREFETCH_AHEAD_POSTS = 4
+        private const val ENRICH_DEBOUNCE_MS = 150L
 
         fun factory(sources: Map<SiteId, SiteSource>): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
