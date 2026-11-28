@@ -12,7 +12,6 @@ import com.vdustr.kura.source.api.SourceResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -118,16 +117,8 @@ class PttBeautySource(
         onSuccess: suspend (finalUrl: String, html: String) -> SourceResult<T>,
     ): SourceResult<T> = withContext(ioDispatcher) {
         try {
-            val httpUrl = targetUrl.toHttpUrl()
-            val existingCookies = okHttpClient.cookieJar.loadForRequest(httpUrl)
-            val requestBuilder = Request.Builder().url(httpUrl)
-            if (existingCookies.none { it.name == "over18" }) {
-                val merged = (existingCookies.map { "${it.name}=${it.value}" } + "over18=1")
-                    .joinToString("; ")
-                requestBuilder.header("Cookie", merged)
-            }
-
-            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+            val request = Request.Builder().url(targetUrl).build()
+            okHttpClient.newCall(request).execute().use { response ->
                 val finalUrl = response.request.url.toString()
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
