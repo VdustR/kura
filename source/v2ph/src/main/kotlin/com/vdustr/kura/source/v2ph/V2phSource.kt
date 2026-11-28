@@ -155,7 +155,7 @@ class V2phSource(
             return SourceResult.Failure(FetchFailure.ParseError(reason))
         }
         return SourceResult.Success(
-            PostDetail(summary.copy(coverUrl = media.first().url, imageCountHint = media.size), body, media),
+            PostDetail(summary.withFallbackCover(media.first()).copy(imageCountHint = media.size), body, media),
         )
     }
 
@@ -182,6 +182,7 @@ class V2phSource(
                 author = "v2ph",
                 url = url,
                 coverUrl = coverUrl,
+                imageCountHint = albumLinks.firstNotNullOfOrNull { it.imageCount },
                 coverFetchViaBrowser = true,
             )
         }

@@ -21,6 +21,8 @@ internal data class JkfArticleDto(
     val title: String = "",
     val content: String = "",
     val imageCount: Int? = null,
+    val cover: Long? = null,
+    val coverType: Int? = null,
     val creatorName: String = "",
     val publishDate: String? = null,
     val medias: List<JkfMediaDto> = emptyList(),

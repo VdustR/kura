@@ -90,8 +90,7 @@ class CosplayTeleSource(
             SourceResult.Success(
                 PostDetail(
                     summary =
-                    summary.copy(
-                        coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                    summary.withFallbackCover(mediaItems.firstOrNull()).copy(
                         imageCountHint = mediaItems.size.takeIf { it > 0 } ?: summary.imageCountHint,
                     ),
                     bodyText = bodyText,

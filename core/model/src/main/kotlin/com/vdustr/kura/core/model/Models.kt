@@ -35,7 +35,12 @@ data class PostSummary(
     val imageCountHint: Int? = null,
     val publishedAtLabel: String? = null,
     val pushCount: Int? = null,
-)
+) {
+    fun withFallbackCover(media: MediaItem?): PostSummary {
+        if (!coverUrl.isNullOrBlank() || media == null) return this
+        return copy(coverUrl = media.thumbnailUrl ?: media.url, coverFetchViaBrowser = media.fetchViaBrowser)
+    }
+}
 
 @Serializable
 enum class MediaType {

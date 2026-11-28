@@ -24,7 +24,7 @@ class DcardSexSourceTest {
                         "title": "Dcard Sample Post",
                         "createdAt": "2026-11-26T12:00:00.000Z",
                         "mediaMeta": [
-                          { "url": "https://i.imgur.com/sample1.jpg", "width": 800, "height": 1200 }
+                          { "url": "https://i.imgur.com/sample1.jpg", "thumbnail": "https://i.imgur.com/thumb.jpg", "width": 800, "height": 1200 }
                         ]
                       }
                     ]
@@ -38,7 +38,7 @@ class DcardSexSourceTest {
         assertEquals(1, page.items.size)
         assertEquals("257891234", page.items[0].id)
         assertEquals("257891234", page.nextCursor)
-        assertEquals("https://i.imgur.com/sample1.jpg", page.items[0].coverUrl)
+        assertEquals("https://i.imgur.com/thumb.jpg", page.items[0].coverUrl)
         assertEquals(1, page.items[0].imageCountHint)
     }
 

@@ -93,6 +93,7 @@ class V2phSourceTest {
                                 url = "https://www.v2ph.com/album/abc123.html",
                                 text = "Sample V2PH Album",
                                 imageUrl = "https://cdn.v2ph.com/cover.jpg",
+                                imageCount = 42,
                             ),
                             BrowserLink(
                                 url = "https://www.v2ph.com/category/all?page=2",
@@ -119,6 +120,7 @@ class V2phSourceTest {
         val page = (boardResult as SourceResult.Success).data
         assertEquals(1, page.items.size)
         assertEquals("abc123", page.items[0].id)
+        assertEquals(42, page.items[0].imageCountHint)
         assertEquals("Sample V2PH Album", page.items[0].title)
         assertEquals(null, page.nextCursor)
 
