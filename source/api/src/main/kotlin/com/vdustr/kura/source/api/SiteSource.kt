@@ -22,5 +22,7 @@ interface SiteSource {
 
     suspend fun fetchBoardPosts(boardKey: String, cursor: String? = null): SourceResult<PostPage>
 
+    fun canReuseDetail(summary: PostSummary, detail: PostDetail): Boolean = true
+
     suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail>
 }

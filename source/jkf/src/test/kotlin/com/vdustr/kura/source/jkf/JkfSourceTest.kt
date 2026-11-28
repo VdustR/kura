@@ -134,12 +134,15 @@ class JkfSourceTest {
     @Test
     fun `fetchPostDetail uses BrowserPageFetcher and marks media fetchViaBrowser`() = runTest {
         val fakeFetcher = object : BrowserPageFetcher {
-            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
-                BrowserPageResult.Success(
-                    finalUrl = url,
-                    text = "JKF body",
-                    imageUrls = listOf("https://cdn1.mymyatt.net/photo1.jpg"),
-                )
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                jkfImageCount: Int?,
+            ): BrowserPageResult = BrowserPageResult.Success(
+                finalUrl = url,
+                text = "JKF body",
+                imageUrls = listOf("https://cdn1.mymyatt.net/photo1.jpg"),
+            )
         }
         val browserJkfSource = JkfSource(
             okHttpClient = OkHttpClient(),
@@ -166,14 +169,67 @@ class JkfSourceTest {
     }
 
     @Test
+    fun `partial persisted and newly rendered galleries are retried until the advertised count is met`() = runTest {
+        val summary =
+            PostSummary(
+                "1",
+                SiteId.JKF_COOL_PHOTO,
+                "234",
+                "Sample",
+                "Author",
+                "https://example.org",
+                imageCountHint = 78,
+            )
+        var fetches = 0
+        val browser = object : BrowserPageFetcher {
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                jkfImageCount: Int?,
+            ): BrowserPageResult {
+                assertEquals(78, jkfImageCount)
+                fetches++
+                val count = if (fetches == 1) 77 else 78
+                return BrowserPageResult.Success(url, "", (1..count).map { "https://jkforum.net/attachment/$it" })
+            }
+        }
+        val adapter =
+            JkfSource(
+                OkHttpClient(),
+                DefaultMediaResolver(),
+                summary.siteId,
+                "234",
+                "Sample",
+                browserPageFetcher = browser,
+            )
+        var saved = com.vdustr.kura.core.model.PostDetail(summary)
+        val store = object : com.vdustr.kura.source.api.PostDetailDiskStore {
+            override suspend fun read(key: String) = saved
+            override suspend fun write(key: String, detail: com.vdustr.kura.core.model.PostDetail) {
+                saved = detail
+            }
+        }
+        val cached = com.vdustr.kura.source.api.CachingSiteSource(adapter, diskStore = store)
+        for (count in listOf(77, 78, 78)) {
+            val result = cached.fetchPostDetail(summary) as SourceResult.Success
+            assertEquals(count, result.data.mediaItems.size)
+        }
+        assertEquals(78, saved.mediaItems.size)
+        assertEquals(2, fetches)
+    }
+
+    @Test
     fun `fetchPostDetail keeps extensionless jkf attachment urls from BrowserPageFetcher`() = runTest {
         val fakeFetcher = object : BrowserPageFetcher {
-            override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
-                BrowserPageResult.Success(
-                    finalUrl = url,
-                    text = "JKF body",
-                    imageUrls = listOf("https://jkforum.net/attachment/169841208220210"),
-                )
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                jkfImageCount: Int?,
+            ): BrowserPageResult = BrowserPageResult.Success(
+                finalUrl = url,
+                text = "JKF body",
+                imageUrls = listOf("https://jkforum.net/attachment/169841208220210"),
+            )
         }
         val browserJkfSource = JkfSource(
             okHttpClient = OkHttpClient(),

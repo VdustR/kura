@@ -104,12 +104,17 @@ class JkfSource(
             }
         }
 
+    override fun canReuseDetail(summary: PostSummary, detail: PostDetail): Boolean =
+        detail.mediaItems.size >= maxOf(summary.imageCountHint ?: 0, detail.summary.imageCountHint ?: 0) &&
+            detail.mediaItems.isNotEmpty()
+
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         val activeBoard = summary.boardKey.ifBlank { boardId }
         val webUrl = "${baseUrl.trimEnd('/')}/p/thread-${summary.id}-1-1.html"
 
         if (browserPageFetcher != null) {
-            return when (val page = browserPageFetcher.extractRenderedPage(webUrl)) {
+            val expected = summary.imageCountHint ?: 0
+            return when (val page = browserPageFetcher.extractRenderedPage(webUrl, jkfImageCount = expected)) {
                 BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
                 is BrowserPageResult.VerificationRequired -> SourceResult.Failure(
                     FetchFailure.VerificationRequired(
