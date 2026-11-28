@@ -55,3 +55,8 @@ This document records verified external-system observations for Kura v1 target s
 ### Established vs Unverified
 - **Established:** Direct non-browser HTTP requests are rejected at Cloudflare with `HTTP 403`.
 - **Architectural consequence:** `:source:dcard` MUST rely on user-driven WebView verification and a WebView-backed fetcher / session rather than direct OkHttp calls.
+
+## 5. Everia (`everia.club`)
+- **Probed:** `https://everia.club/` and sample multi-page post (`HTTP 200`, no Cloudflare).
+- **List HTML:** 30 `div.rt-grid-item` cards (`data-id`, `h3.entry-title a[href]`, `div.rt-img-holder img[src]`), pagination via `/page/{n}/`.
+- **Detail HTML:** `figure.wp-block-image img` (plus `div.entry-content img`) and multi-page links in `div.page-links a.post-page-numbers[href]`. Image CDN (`remu.airibox.top` etc.) returns `HTTP 200` (`image/webp`) with no Referer required.
