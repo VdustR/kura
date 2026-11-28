@@ -74,3 +74,8 @@ This document records verified external-system observations for Kura v1 target s
 - **Probed:** `https://cosplaytele.com/` and `https://cosplaytele.com/castorice-4/` (`HTTP 200`, no Cloudflare).
 - **List HTML:** `div.post-item` cards with `div.box-image a[href]` / `div.box-text a`, cover `div.box-image img[src]`, pagination via `/page/{n}/`.
 - **Detail HTML:** `div.entry-content img` (`wp-content/uploads/*.webp`, `HTTP 200` with no Referer required).
+
+## 9. 4KHD (`4khd.com`)
+- **Probed:** `https://www.4khd.com/` and sample multi-page post (`HTTP 200`, no Cloudflare).
+- **List HTML:** `li.hentry` / `article` cards with `figure.wp-block-post-featured-image a[href]` (`/content/...html`) and cover `img[src]` (`i0.wp.com/pic.4khd.com/...`), pagination via `/page/{n}`.
+- **Detail HTML:** Content images on `i0.wp.com/pic.4khd.com` (`HTTP 200` with no Referer required), multi-page albums via `/content/...html/2`, `/3`, etc.
