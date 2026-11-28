@@ -150,6 +150,7 @@ class V2phSource(
                 author = "v2ph",
                 url = url,
                 coverUrl = coverUrl,
+                coverFetchViaBrowser = true,
             )
         }
     }

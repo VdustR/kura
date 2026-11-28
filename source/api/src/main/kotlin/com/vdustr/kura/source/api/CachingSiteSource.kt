@@ -8,12 +8,22 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+interface PostDetailDiskStore {
+    suspend fun read(key: String): PostDetail?
+
+    suspend fun write(key: String, detail: PostDetail)
+}
+
 /**
- * Thread-safe in-memory LRU cache and in-flight request deduplicator for [SiteSource.fetchPostDetail].
- * Allows Feed cover/[nP] enrichment and Reader opening to share the same fetched [PostDetail]
- * without issuing duplicate network requests.
+ * Thread-safe in-memory LRU cache + optional persistent disk metadata store and in-flight
+ * deduplicator for [SiteSource.fetchPostDetail]. Allows Feed, Reader, and restarts to reuse
+ * already-extracted image URLs and metadata without repeating WebView/network extraction.
  */
-class CachingSiteSource(private val delegate: SiteSource, private val maxDetailEntries: Int = 120) : SiteSource {
+class CachingSiteSource(
+    private val delegate: SiteSource,
+    private val maxDetailEntries: Int = 120,
+    private val diskStore: PostDetailDiskStore? = null,
+) : SiteSource {
 
     override val siteId: SiteId get() = delegate.siteId
     override val defaultBoards: List<Board> get() = delegate.defaultBoards
@@ -46,7 +56,21 @@ class CachingSiteSource(private val delegate: SiteSource, private val maxDetailE
         }
 
         return try {
+            val diskCached = runCatching { diskStore?.read(key) }.getOrNull()
+            if (diskCached != null) {
+                mutex.withLock {
+                    detailCache[key] = diskCached
+                    inFlight.remove(key)
+                }
+                val hit = SourceResult.Success(diskCached)
+                deferred.complete(hit)
+                return hit
+            }
+
             val result = delegate.fetchPostDetail(summary)
+            if (result is SourceResult.Success) {
+                runCatching { diskStore?.write(key, result.data) }
+            }
             mutex.withLock {
                 if (result is SourceResult.Success) {
                     detailCache[key] = result.data

@@ -46,6 +46,7 @@ internal object DcardSexParser {
                         author = "匿名",
                         url = "${baseUrl.trimEnd('/')}/f/$boardKey/p/${dto.id}",
                         coverUrl = firstImage,
+                        coverFetchViaBrowser = true,
                         imageCountHint = dto.mediaMeta.count { it.url.isNotBlank() }.takeIf { it > 0 },
                         publishedAtLabel = dto.createdAt?.take(10),
                     )

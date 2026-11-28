@@ -215,13 +215,16 @@ class FeedViewModel(
                         when (result) {
                             is SourceResult.Success -> {
                                 val detail = result.data
-                                val coverUrl = detail.mediaItems.firstOrNull()?.url
+                                val firstMedia = detail.mediaItems.firstOrNull()
+                                val coverUrl = firstMedia?.url
                                 val count = detail.mediaItems.size
                                 _uiState.update { current ->
                                     val updatedPosts = current.posts.map { item ->
                                         if (item.id == post.id) {
                                             item.copy(
                                                 coverUrl = coverUrl ?: item.coverUrl,
+                                                coverFetchViaBrowser = firstMedia?.fetchViaBrowser
+                                                    ?: item.coverFetchViaBrowser,
                                                 imageCountHint = count,
                                             )
                                         } else {

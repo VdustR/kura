@@ -9,11 +9,16 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.RefererPolicyInterceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayInputStream
 
 interface DownloadDependenciesProvider {
     val database: KuraDatabase
     val vaultStorage: VaultStorage
     val okHttpClient: OkHttpClient
+
+    fun readCachedMediaBytes(url: String): ByteArray? = null
+
+    suspend fun fetchMediaViaBrowser(url: String, refererUrl: String?): ByteArray? = null
 }
 
 class PostDownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
@@ -47,25 +52,64 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
 
             dao.updateItemStatus(item.itemKey, DownloadStatus.DOWNLOADING.name, item.localFileName, null)
             try {
-                val request = Request.Builder()
-                    .url(item.url)
-                    .header(RefererPolicyInterceptor.HEADER_REFERER_POLICY, item.refererPolicy)
-                    .build()
-
-                provider.okHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("HTTP ${response.code}")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty body")
-                    val ext = guessExtension(item.url, response.header("Content-Type"))
+                val cachedBytes = provider.readCachedMediaBytes(item.url)?.takeIf { it.isNotEmpty() }
+                if (cachedBytes != null) {
+                    val ext = guessExtension(item.url, null)
                     val savedFile = provider.vaultStorage.writeMediaAtomically(
                         siteId = siteId,
                         postId = task.postId,
                         itemIndex = item.itemIndex,
                         mediaId = item.mediaId,
                         extension = ext,
-                        input = body.byteStream(),
+                        input = ByteArrayInputStream(cachedBytes),
                     )
+                    dao.updateItemStatus(
+                        itemKey = item.itemKey,
+                        status = DownloadStatus.COMPLETED.name,
+                        localFileName = savedFile.name,
+                        errorMessage = null,
+                    )
+                    completedCount++
+                } else {
+                    val request = Request.Builder()
+                        .url(item.url)
+                        .header(RefererPolicyInterceptor.HEADER_REFERER_POLICY, item.refererPolicy)
+                        .build()
+
+                    val okHttpSaved = runCatching {
+                        provider.okHttpClient.newCall(request).execute().use { response ->
+                            if (!response.isSuccessful) {
+                                throw IllegalStateException("HTTP ${response.code}")
+                            }
+                            val body = response.body ?: throw IllegalStateException("Empty body")
+                            val ext = guessExtension(item.url, response.header("Content-Type"))
+                            provider.vaultStorage.writeMediaAtomically(
+                                siteId = siteId,
+                                postId = task.postId,
+                                itemIndex = item.itemIndex,
+                                mediaId = item.mediaId,
+                                extension = ext,
+                                input = body.byteStream(),
+                            )
+                        }
+                    }.getOrNull()
+
+                    val savedFile = if (okHttpSaved != null) {
+                        okHttpSaved
+                    } else {
+                        val browserBytes = provider.fetchMediaViaBrowser(item.url, task.sourceUrl)
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: throw IllegalStateException("Download failed via OkHttp and WebView")
+                        val ext = guessExtension(item.url, null)
+                        provider.vaultStorage.writeMediaAtomically(
+                            siteId = siteId,
+                            postId = task.postId,
+                            itemIndex = item.itemIndex,
+                            mediaId = item.mediaId,
+                            extension = ext,
+                            input = ByteArrayInputStream(browserBytes),
+                        )
+                    }
                     dao.updateItemStatus(
                         itemKey = item.itemKey,
                         status = DownloadStatus.COMPLETED.name,
