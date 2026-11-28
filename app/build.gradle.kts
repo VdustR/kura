@@ -60,6 +60,7 @@ dependencies {
     implementation(project(":source:fourkhd"))
     implementation(project(":source:misskon"))
     implementation(project(":source:elitebabes"))
+    implementation(project(":source:pornpics"))
     implementation(project(":feature:feed"))
     implementation(project(":feature:reader"))
     implementation(project(":feature:vault"))

@@ -32,6 +32,7 @@ import com.vdustr.kura.source.everia.EveriaSource
 import com.vdustr.kura.source.fourkhd.FourKhdSource
 import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.misskon.MissKonSource
+import com.vdustr.kura.source.pornpics.PornPicsSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import com.vdustr.kura.source.v2ph.V2phSource
 import okhttp3.OkHttpClient
@@ -173,6 +174,12 @@ class KuraApplication :
             )
             register(
                 EliteBabesSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                PornPicsSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),

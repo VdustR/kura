@@ -89,3 +89,8 @@ This document records verified external-system observations for Kura v1 target s
 - **Probed:** `https://www.elitebabes.com/archive/` and sample gallery (`HTTP 200`, no Cloudflare).
 - **List HTML:** `ul.list-gallery li` cards with `figure a[href]` (excluding `/tag/`, `/model/`, `/site/`, `/leaderboard/`) and cover `img[srcset]` (`cdn.elitebabes.com`), pagination via `/archive/page/{n}/`.
 - **Detail HTML:** `ul.list-gallery li a[href]` pointing directly to full-res JPEGs on `cdn.elitebabes.com` (`HTTP 200` with no Referer required).
+
+## 12. PornPics (`pornpics.com`)
+- **Probed:** `https://www.pornpics.com/japanese/`, `?limit=20&offset=20`, and sample gallery (`HTTP 200`, no Cloudflare).
+- **List HTML / JSON:** Page 1 (`offset=0`) uses SSR `ul#tiles li a.rel-link[href*=/galleries/]` with `img[data-src]` / `img[src]` and `img[alt]`; subsequent pages (`offset > 0`) return JSON arrays via `/japanese/?limit=20&offset={offset}` (`g_url`, `desc`, `t_url_460`, `gid`).
+- **Detail HTML:** `a[href*="cdni.pornpics.com/1280/"]` full-res JPEGs (`HTTP 200` with no Referer required).
