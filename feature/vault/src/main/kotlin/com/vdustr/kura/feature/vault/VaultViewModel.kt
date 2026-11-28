@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -27,6 +28,34 @@ class VaultViewModel(
 
     val tasks: StateFlow<List<DownloadTaskEntity>> = downloadDao.observeAllTasks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val exporting = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
+    val exports: StateFlow<Map<String, Pair<Int, Int>>> = exporting
+
+    fun export(
+        task: DownloadTaskEntity,
+        notify: (String) -> Unit,
+        action: suspend (List<File>, (Int, Int) -> Unit) -> String,
+    ) {
+        if (task.postKey in exporting.value) return
+        exporting.update { it + (task.postKey to (0 to task.completedCount)) }
+        viewModelScope.launch {
+            try {
+                val files = getLocalFiles(task)
+                require(files.isNotEmpty()) { "找不到封存檔案" }
+                notify(action(files) { done, total -> exporting.update { it + (task.postKey to (done to total)) } })
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                notify("匯出中斷：${failure.localizedMessage}")
+            } finally {
+                exporting.update { it - task.postKey }
+            }
+        }
+    }
+
+    suspend fun cover(task: DownloadTaskEntity): String? =
+        archivedFiles(task, SiteId.valueOf(task.siteId)).firstOrNull()?.second?.toURI()?.toASCIIString()
 
     fun retryFailed(postKey: String) {
         viewModelScope.launch {
@@ -42,8 +71,16 @@ class VaultViewModel(
 
     suspend fun loadOfflineDetail(task: DownloadTaskEntity): PostDetail? {
         val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return null
-        val mediaItems = archivedFiles(task, siteId).map { (id, file) ->
-            MediaItem(id = id, url = file.toURI().toASCIIString())
+        val mediaItems = withContext(Dispatchers.IO) {
+            val local = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
+            downloadDao.getItemsForTask(task.postKey).map { item ->
+                MediaItem(
+                    id = item.mediaId,
+                    url = item.localFileName?.let(local::get)?.toURI()?.toASCIIString() ?: item.url,
+                    refererPolicy = com.vdustr.kura.core.model.RefererPolicy.valueOf(item.refererPolicy),
+                    fetchViaBrowser = item.fetchViaBrowser == true,
+                )
+            }
         }
         return PostDetail(
             summary = PostSummary(
@@ -69,7 +106,7 @@ class VaultViewModel(
         withContext(Dispatchers.IO) {
             val filesByName = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
             downloadDao.getItemsForTask(task.postKey).mapNotNull { item ->
-                filesByName[item.localFileName]?.let { item.mediaId to it }
+                item.localFileName?.let(filesByName::get)?.let { item.mediaId to it }
             }
         }
 

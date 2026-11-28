@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,12 +26,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderSpecial
-import androidx.compose.material.icons.filled.ImageNotSupported
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -70,35 +66,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
-import coil3.request.ImageRequest
-import coil3.size.Precision
-import com.vdustr.kura.core.model.BrowserImageRequest
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.PostSummary
-import com.vdustr.kura.core.model.RefererPolicy
 import com.vdustr.kura.core.model.SiteId
-import com.vdustr.kura.core.network.RefererPolicyInterceptor
+import com.vdustr.kura.core.ui.PostCoverCard
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val HairlineDivider = Color(0xFF252932)
-private val SkeletonSurface = Color(0xFF1C1F26)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +89,7 @@ fun FeedScreen(
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
     prefetchAllowed: Boolean = true,
+    archiveProgress: Map<String, Pair<Int, Int>> = emptyMap(),
     onOpenSettings: () -> Unit,
     onOpenArticleLink: (String) -> Boolean,
     onOpenVault: (() -> Unit)? = null,
@@ -299,6 +281,7 @@ fun FeedScreen(
                                 loadCover = prefetchAllowed || post.id in visiblePostIds,
                                 isEnriching = post.id in uiState.enrichingIds,
                                 onClick = { onPostClick(post) },
+                                progress = archiveProgress["${post.siteId.name}:${post.id}"],
                             )
                         }
 
@@ -526,136 +509,6 @@ private fun PttPushFilterBar(minPushCount: Int, onChange: (Int) -> Unit) {
             modifier = Modifier.height(32.dp),
         ) {
             Text("+5", style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-@Composable
-private fun PostCoverCard(post: PostSummary, loadCover: Boolean, isEnriching: Boolean, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val coverUrl = post.coverUrl
-    val countHint = post.imageCountHint
-
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        border = BorderStroke(1.dp, HairlineDivider),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.75f)
-                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                    .background(SkeletonSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                when {
-                    loadCover && coverUrl != null -> {
-                        val request = remember(coverUrl, post.coverFetchViaBrowser, post.url) {
-                            val dataModel: Any = if (post.coverFetchViaBrowser) {
-                                BrowserImageRequest(url = coverUrl, refererUrl = post.url)
-                            } else {
-                                coverUrl
-                            }
-                            ImageRequest.Builder(context)
-                                .data(dataModel)
-                                .size(540, 720)
-                                .precision(Precision.INEXACT)
-                                .memoryCacheKey(coverUrl)
-                                .diskCacheKey(coverUrl)
-                                .httpHeaders(
-                                    NetworkHeaders.Builder()
-                                        .set(
-                                            RefererPolicyInterceptor.HEADER_REFERER_POLICY,
-                                            RefererPolicy.NONE.name,
-                                        )
-                                        .build(),
-                                )
-                                .build()
-                        }
-                        SubcomposeAsyncImage(
-                            model = request,
-                            contentDescription = post.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                            loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(SkeletonSurface),
-                                )
-                            },
-                            error = {
-                                Icon(
-                                    imageVector = Icons.Default.BrokenImage,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                        )
-                    }
-                    countHint == 0 -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.ImageNotSupported,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "無圖片",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    isEnriching -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        )
-                    }
-                }
-            }
-
-            val accentColor = MaterialTheme.colorScheme.primary
-            val textColor = MaterialTheme.colorScheme.onSurface
-            val titleWithCount = remember(post.title, countHint, accentColor, textColor) {
-                buildAnnotatedString {
-                    if (countHint != null) {
-                        withStyle(
-                            SpanStyle(
-                                color = accentColor,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        ) {
-                            append("[${countHint}P]")
-                        }
-                        append(" ")
-                    }
-                    withStyle(SpanStyle(color = textColor, fontWeight = FontWeight.Medium)) {
-                        append(post.title)
-                    }
-                }
-            }
-
-            Text(
-                text = titleWithCount,
-                style = MaterialTheme.typography.bodyMedium,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-            )
         }
     }
 }

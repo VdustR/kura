@@ -4,63 +4,54 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vdustr.kura.core.database.DownloadStatus
-import com.vdustr.kura.core.database.DownloadTaskEntity
 import com.vdustr.kura.core.download.VaultExporter
 import com.vdustr.kura.core.model.PostDetail
-import kotlinx.coroutines.CancellationException
+import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.core.ui.PostCoverCard
 import kotlinx.coroutines.launch
-
-private val HairlineDivider = Color(0xFF252932)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,126 +64,189 @@ fun VaultScreen(
     val tasks by viewModel.tasks.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingExportTask by remember { mutableStateOf<DownloadTaskEntity?>(null) }
-
-    fun exportFiles(action: suspend () -> String) {
-        scope.launch {
-            val message = try {
-                action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                "匯出中斷：${failure.localizedMessage}"
-            }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val createZipLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/vnd.comicbook+zip"),
-    ) { uri ->
-        val task = pendingExportTask
-        pendingExportTask = null
-        if (uri != null && task != null) {
-            exportFiles {
-                VaultExporter.exportToZip(context.contentResolver, uri, viewModel.getLocalFiles(task))
-                "已匯出封存檔"
-            }
-        }
-    }
-    val directoryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        val task = pendingExportTask
-        pendingExportTask = null
-        if (tree != null && task != null) {
-            exportFiles {
-                val count = VaultExporter.exportToDirectory(
-                    context.contentResolver,
-                    tree,
-                    viewModel.getLocalFiles(task),
-                )
-                "已匯出 $count 個檔案至所選資料夾"
-            }
-        }
-    }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                        )
+    val exports by viewModel.exports.collectAsState()
+    var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var completed by rememberSaveable { mutableStateOf(false) }
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val notify: (String) -> Unit = { Toast.makeText(context.applicationContext, it, Toast.LENGTH_SHORT).show() }
+    val zip =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/vnd.comicbook+zip"),
+        ) { uri ->
+            val key = pendingKey
+            pendingKey = null
+            tasks.find { it.postKey == key }?.let { task ->
+                if (uri != null) {
+                    viewModel.export(task, notify) { files, progress ->
+                        VaultExporter.exportToZip(context.contentResolver, uri, files, progress)
+                        "已匯出封存檔"
                     }
-                },
-                title = {
-                    Text(
-                        text = "離線 Vault",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        if (tasks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "尚未封存任何文章\n可在文章閱讀器右上角點擊「封存下載」",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(innerPadding),
+        }
+    val directory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val key = pendingKey
+        pendingKey = null
+        tasks.find { it.postKey == key }?.let { task ->
+            if (tree != null) {
+                viewModel.export(task, notify) { files, progress ->
+                    val count = VaultExporter.exportToDirectory(context.contentResolver, tree, files, progress)
+                    "已匯出 $count 個檔案至所選資料夾"
+                }
+            }
+        }
+    }
+    Scaffold(modifier = modifier.fillMaxSize(), topBar = {
+        TopAppBar(title = { Text("離線封存") }, navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+        })
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            TabRow(selectedTabIndex = if (completed) 1 else 0) {
+                listOf("下載", "已下載").forEachIndexed { index, label ->
+                    Tab(selected = completed == (index == 1), onClick = {
+                        completed =
+                            index == 1
+                    }, text = { Text(label) })
+                }
+            }
+            ArchiveFilters(query, { query = it }, source, tasks.map { it.siteId }.distinct()) { source = it }
+            val visible = remember(tasks, query, source, completed) {
+                filterArchive(tasks, query, source, completed)
+            }
+            if (visible.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (query.isNotBlank() ||
+                            source != null
+                        ) {
+                            "沒有符合的文章"
+                        } else if (completed) {
+                            "尚無已下載文章"
+                        } else {
+                            "目前沒有下載項目"
+                        },
+                    )
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(152.dp),
+                contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(items = tasks, key = { it.postKey }) { task ->
-                    VaultTaskCard(
-                        task = task,
-                        onOpen = {
-                            scope.launch {
-                                viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost)
-                            }
+                items(visible, key = { it.postKey }) { task ->
+                    val hasLocal = task.completedCount > 0
+                    val cover by produceState<String?>(null, task.postKey, hasLocal) {
+                        if (hasLocal) value = viewModel.cover(task)
+                    }
+                    val post =
+                        PostSummary(
+                            task.postId,
+                            SiteId.valueOf(task.siteId),
+                            task.boardKey,
+                            task.title,
+                            "",
+                            task.sourceUrl,
+                            cover ?: task.coverUrl,
+                            coverFetchViaBrowser = cover == null && task.coverFetchViaBrowser == true,
+                            imageCountHint = task.totalCount,
+                        )
+                    val progress = exports[task.postKey]
+                    PostCoverCard(post, true, false, onClick = {
+                        scope.launch { viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost) }
+                    }) {
+                        val status = when (task.status) {
+                            DownloadStatus.DOWNLOADING.name -> "下載中"
+                            DownloadStatus.COMPLETED.name -> "已下載"
+                            DownloadStatus.FAILED.name -> "失敗"
+                            DownloadStatus.PARTIAL_FAILED.name -> "部分失敗"
+                            else -> "排隊中"
+                        }
+                        val (done, total) = progress ?: (task.completedCount to task.totalCount)
+                        if (progress != null || !completed) {
+                            LinearProgressIndicator(
+                                progress = { done.toFloat() / total.coerceAtLeast(1) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        val label = when {
+                            progress != null -> "匯出中 $done/$total"
+                            completed -> post.siteId.displayName
+                            else -> "$status $done/$total"
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            ArchiveMenu(
+                                enabled = progress == null && pendingKey == null,
+                                hasFiles = hasLocal,
+                                failed = task.status.endsWith("FAILED"),
+                                onAlbum = {
+                                    if (Build.VERSION.SDK_INT < 29) {
+                                        pendingKey = task.postKey
+                                        directory.launch(null)
+                                    } else {
+                                        viewModel.export(task, notify) { files, update ->
+                                            val count = VaultExporter.exportToMediaStore(
+                                                context.contentResolver,
+                                                files,
+                                                task.postId,
+                                                update,
+                                            )
+                                            "相簿已儲存 $count 個檔案"
+                                        }
+                                    }
+                                },
+                                onZip = {
+                                    pendingKey = task.postKey
+                                    zip.launch("${task.postId}.cbz")
+                                },
+                                onRetry = { viewModel.retryFailed(task.postKey) },
+                                onDelete = { viewModel.deleteTask(task.postKey) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveFilters(
+    query: String,
+    onQuery: (String) -> Unit,
+    source: String?,
+    sites: List<String>,
+    onSource: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            modifier = Modifier.weight(
+                1f,
+            ),
+            singleLine = true,
+            label = {
+                Text("搜尋標題")
+            },
+        )
+        Box {
+            TextButton(onClick = { expanded = true }) { Text(source?.let { SiteId.valueOf(it).displayName } ?: "全部來源") }
+            DropdownMenu(expanded, { expanded = false }) {
+                (listOf<String?>(null) + sites).forEach { site ->
+                    DropdownMenuItem(
+                        text = { Text(site?.let { SiteId.valueOf(it).displayName } ?: "全部來源") },
+                        onClick = {
+                            expanded = false
+                            onSource(site)
                         },
-                        onRetry = { viewModel.retryFailed(task.postKey) },
-                        onExportCbz = {
-                            pendingExportTask = task
-                            createZipLauncher.launch("${task.postId}.cbz")
-                        },
-                        onExportGallery = {
-                            if (Build.VERSION.SDK_INT < 29) {
-                                pendingExportTask = task
-                                directoryLauncher.launch(null)
-                            } else {
-                                exportFiles {
-                                    val count = VaultExporter.exportToMediaStore(
-                                        context.contentResolver,
-                                        viewModel.getLocalFiles(task),
-                                        task.postId,
-                                    )
-                                    "已匯出 $count 個檔案至相簿"
-                                }
-                            }
-                        },
-                        onDelete = { viewModel.deleteTask(task.postKey) },
                     )
                 }
             }
@@ -201,93 +255,30 @@ fun VaultScreen(
 }
 
 @Composable
-private fun VaultTaskCard(
-    task: DownloadTaskEntity,
-    onOpen: () -> Unit,
+private fun ArchiveMenu(
+    enabled: Boolean,
+    hasFiles: Boolean,
+    failed: Boolean,
+    onAlbum: () -> Unit,
+    onZip: () -> Unit,
     onRetry: () -> Unit,
-    onExportCbz: () -> Unit,
-    onExportGallery: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val statusLabel = when (task.status) {
-        DownloadStatus.COMPLETED.name -> "離線封存 (Offline)"
-        DownloadStatus.DOWNLOADING.name -> "下載中"
-        DownloadStatus.PARTIAL_FAILED.name -> "部分失敗"
-        DownloadStatus.FAILED.name -> "下載失敗"
-        else -> "排隊中"
+    var expanded by remember { mutableStateOf(false) }
+    fun select(action: () -> Unit) {
+        expanded = false
+        action()
     }
-
-    Card(
-        onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, HairlineDivider),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text(statusLabel) },
-                )
-                Text(
-                    text = "${task.completedCount} / ${task.totalCount}",
-                    style = MaterialTheme.typography.labelLarge.merge(
-                        TextStyle(fontFeatureSettings = "tnum"),
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+    Box {
+        IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.MoreVert, "封存操作") }
+        DropdownMenu(expanded, { expanded = false }) {
+            if (hasFiles) {
+                val label = if (Build.VERSION.SDK_INT >= 29) "匯出至相簿" else "選擇資料夾"
+                DropdownMenuItem(text = { Text(label) }, onClick = { select(onAlbum) })
+                DropdownMenuItem(text = { Text("匯出 CBZ") }, onClick = { select(onZip) })
             }
-            if (task.totalCount > 0 && task.status != DownloadStatus.COMPLETED.name) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { (task.completedCount.toFloat() / task.totalCount).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (task.status == DownloadStatus.PARTIAL_FAILED.name || task.status == DownloadStatus.FAILED.name) {
-                    OutlinedButton(onClick = onRetry) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("重試")
-                    }
-                }
-                if (task.completedCount > 0) {
-                    OutlinedButton(onClick = onExportCbz) {
-                        Icon(Icons.Default.Archive, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("CBZ")
-                    }
-                    OutlinedButton(onClick = onExportGallery) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (Build.VERSION.SDK_INT >= 29) "相簿" else "選擇資料夾")
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "刪除封存",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            if (failed) DropdownMenuItem(text = { Text("重試") }, onClick = { select(onRetry) })
+            DropdownMenuItem(text = { Text("刪除封存") }, onClick = { select(onDelete) })
         }
     }
 }

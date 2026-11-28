@@ -29,11 +29,28 @@ interface ReadHistoryDao {
 
 @Dao
 interface DownloadDao {
-    @Query("SELECT * FROM download_tasks ORDER BY updatedAtMs DESC")
+    @androidx.room.Transaction
+    suspend fun saveArchive(task: DownloadTaskEntity, items: List<DownloadItemEntity>) {
+        upsertTask(task)
+        upsertItems(items)
+    }
+
+    @Query("SELECT * FROM download_tasks WHERE status IN ('QUEUED', 'DOWNLOADING')")
+    fun observeActiveTasks(): Flow<List<DownloadTaskEntity>>
+
+    @Query("SELECT * FROM download_tasks ORDER BY createdAtMs DESC, postKey ASC")
     fun observeAllTasks(): Flow<List<DownloadTaskEntity>>
 
     @Query("SELECT * FROM download_tasks WHERE postKey = :postKey LIMIT 1")
     suspend fun getTask(postKey: String): DownloadTaskEntity?
+
+    @Query("SELECT * FROM download_tasks WHERE postKey = :postKey")
+    fun observeTask(postKey: String): Flow<DownloadTaskEntity?>
+
+    @Query(
+        "UPDATE download_tasks SET completedCount = :completed, status = :status, updatedAtMs = :now WHERE postKey = :postKey",
+    )
+    suspend fun updateProgress(postKey: String, completed: Int, status: String, now: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: DownloadTaskEntity)
