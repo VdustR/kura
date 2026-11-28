@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -38,7 +39,7 @@ class PttBeautySourceTest {
     }
 
     @Test
-    fun `fetchBoardPosts sends over18 cookie and parses page`() = runTest {
+    fun `fetchBoardPosts parses an accessible page without asserting age`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
@@ -63,7 +64,7 @@ class PttBeautySourceTest {
 
         val req = server.takeRequest()
         assertEquals("/bbs/Beauty/index.html", req.path)
-        assertTrue(req.getHeader("Cookie")?.contains("over18=1") == true)
+        assertNull(req.getHeader("Cookie"))
     }
 
     @Test

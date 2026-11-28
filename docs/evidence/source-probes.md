@@ -26,7 +26,7 @@ This document records verified external-system observations for Kura v1 target s
 
 ### Established vs Unverified
 - **Established:** Public board list and post HTML are readable via plain HTTP GET; `i.imgur.com` rejects `Referer: https://www.ptt.cc/` with `403`, so `:core:media-resolver` / `:core:network` MUST strip `Referer` for `imgur.com` hosts.
-- **Unverified / Recheck conditions:** `over18=1` gate was not triggered in this run, though PTT may re-enable it; `:source:ptt` should still send `over18=1` and handle `/ask/over18` redirects.
+- **Unverified / Recheck conditions:** `over18=1` gate was not triggered in this run, though PTT may re-enable it; `:source:ptt` uses the user’s shared cookie jar and handles `/ask/over18` redirects.
 
 ---
 

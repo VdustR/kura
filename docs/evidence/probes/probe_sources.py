@@ -39,23 +39,14 @@ def fetch(
 
 def probe_ptt_beauty() -> None:
     print("=== 1. PTT Beauty ===")
-    for label, hdr in [("no-cookie", {}), ("over18=1", {"Cookie": "over18=1"})]:
-        st, final_u, _, data = fetch("https://www.ptt.cc/bbs/Beauty/index.html", hdr)
-        html = data.decode("utf-8", "replace")
-        links = re.findall(r'href="(/bbs/Beauty/M\.[^"]+\.html)"', html)
-        prev_link = re.search(r'href="(/bbs/Beauty/index\d+\.html)"[^>]*>&lsaquo;\s*上頁', html)
-        print(
-            f"  [{label}] HTTP {st} | final={final_u} | "
-            f"articles={len(links)} | prev={prev_link.group(1) if prev_link else 'N/A'}"
-        )
-
-    st, _, _, data = fetch("https://www.ptt.cc/bbs/Beauty/index.html", {"Cookie": "over18=1"})
+    st, final_url, _, data = fetch("https://www.ptt.cc/bbs/Beauty/index.html")
     html = data.decode("utf-8", "replace")
     links = re.findall(r'href="(/bbs/Beauty/M\.[^"]+\.html)"', html)
+    print(f"  [no-cookie] HTTP {st} | final={final_url} | articles={len(links)}")
     hosts: dict[str, int] = {}
     samples: dict[str, str] = {}
     for link in links[:10]:
-        s2, _, _, d2 = fetch("https://www.ptt.cc" + link, {"Cookie": "over18=1"})
+        s2, _, _, d2 = fetch("https://www.ptt.cc" + link)
         if s2 != 200:
             continue
         h2 = d2.decode("utf-8", "replace")
