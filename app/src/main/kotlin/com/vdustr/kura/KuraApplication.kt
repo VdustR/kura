@@ -19,6 +19,7 @@ import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
+import com.vdustr.kura.feature.feed.resolveOrderedSites
 import com.vdustr.kura.source.api.BrowserImageResult
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
@@ -51,6 +52,21 @@ class KuraApplication :
         get() = prefs.getBoolean("viewer_reverse_horizontal", false)
         set(value) {
             prefs.edit().putBoolean("viewer_reverse_horizontal", value).apply()
+        }
+
+    var customSiteOrder: List<SiteId>
+        get() {
+            val saved = prefs.getString("site_order", null)
+                ?.split(',')
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            return resolveOrderedSites(
+                savedNames = saved,
+                defaultOrder = sourceRegistry.orderedSiteIds.toList(),
+            )
+        }
+        set(value) {
+            prefs.edit().putString("site_order", value.joinToString(",") { it.name }).apply()
         }
 
     override val okHttpClient: OkHttpClient by lazy {

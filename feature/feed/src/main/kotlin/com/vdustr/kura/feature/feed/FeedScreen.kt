@@ -28,8 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.ImageNotSupported
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -51,7 +56,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,11 +94,14 @@ fun FeedScreen(
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenVault: (() -> Unit)? = null,
+    orderedSites: List<SiteId> = SiteId.entries,
+    onSiteOrderChange: ((List<SiteId>) -> Unit)? = null,
     pttMinPushCount: Int = 50,
     onPttMinPushCountChange: ((Int) -> Unit)? = null,
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var showOrderDialog by remember { mutableStateOf(false) }
 
     val visiblePostIds by remember(gridState) {
         derivedStateOf {
@@ -142,6 +152,14 @@ fun FeedScreen(
                     }
                 },
                 actions = {
+                    if (onSiteOrderChange != null) {
+                        IconButton(onClick = { showOrderDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = "自訂網站排序",
+                            )
+                        }
+                    }
                     if (onOpenVault != null) {
                         IconButton(onClick = onOpenVault) {
                             Icon(
@@ -171,6 +189,7 @@ fun FeedScreen(
         ) {
             SiteFilterRow(
                 selectedSite = uiState.selectedSite,
+                orderedSites = orderedSites,
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
@@ -260,10 +279,33 @@ fun FeedScreen(
             }
         }
     }
+
+    if (showOrderDialog && onSiteOrderChange != null) {
+        SiteOrderDialog(
+            orderedSites = orderedSites,
+            onMove = { from, to ->
+                onSiteOrderChange(moveSite(orderedSites, from, to))
+            },
+            onReset = {
+                onSiteOrderChange(SiteId.entries.filter { it in uiState.supportedSites })
+            },
+            onDismiss = { showOrderDialog = false },
+        )
+    }
 }
 
 @Composable
-private fun SiteFilterRow(selectedSite: SiteId, supportedSites: Set<SiteId>, onSelectSite: (SiteId) -> Unit) {
+private fun SiteFilterRow(
+    selectedSite: SiteId,
+    orderedSites: List<SiteId>,
+    supportedSites: Set<SiteId>,
+    onSelectSite: (SiteId) -> Unit,
+) {
+    val displaySites = remember(orderedSites, supportedSites) {
+        val base = orderedSites.ifEmpty { SiteId.entries }
+        val extras = SiteId.entries.filter { it !in base && it in supportedSites }
+        base + extras
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -271,7 +313,7 @@ private fun SiteFilterRow(selectedSite: SiteId, supportedSites: Set<SiteId>, onS
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SiteId.entries.forEach { site ->
+        displaySites.forEach { site ->
             val supported = site in supportedSites
             val label = if (supported) site.displayName else "${site.displayName} (即將支援)"
             FilterChip(
@@ -286,6 +328,63 @@ private fun SiteFilterRow(selectedSite: SiteId, supportedSites: Set<SiteId>, onS
             )
         }
     }
+}
+
+@Composable
+private fun SiteOrderDialog(
+    orderedSites: List<SiteId>,
+    onMove: (fromIndex: Int, toIndex: Int) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自訂網站排序") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                orderedSites.forEachIndexed { index, site ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${index + 1}. ${site.displayName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { onMove(index, index - 1) },
+                            enabled = index > 0,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowUp,
+                                contentDescription = "上移 ${site.displayName}",
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMove(index, index + 1) },
+                            enabled = index < orderedSites.lastIndex,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "下移 ${site.displayName}",
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onReset) {
+                Text("重設預設")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("完成")
+            }
+        },
+    )
 }
 
 @Composable

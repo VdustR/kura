@@ -289,9 +289,12 @@ class FeedViewModel(
         private const val PREFETCH_AHEAD_POSTS = 4
         private const val ENRICH_DEBOUNCE_MS = 150L
 
-        fun factory(sources: Map<SiteId, SiteSource>): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(
+            sources: Map<SiteId, SiteSource>,
+            initialSite: SiteId = sources.keys.firstOrNull() ?: SiteId.PTT_BEAUTY,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = FeedViewModel(sources) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = FeedViewModel(sources, initialSite) as T
         }
 
         fun factory(siteSource: SiteSource): ViewModelProvider.Factory = factory(mapOf(siteSource.siteId to siteSource))

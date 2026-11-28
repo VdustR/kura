@@ -68,9 +68,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
                 var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Feed) }
                 val scope = rememberCoroutineScope()
+                var orderedSites by remember { mutableStateOf(app.customSiteOrder) }
 
                 val feedViewModel: FeedViewModel = viewModel(
-                    factory = FeedViewModel.factory(siteSources),
+                    factory = FeedViewModel.factory(
+                        sources = siteSources,
+                        initialSite = orderedSites.firstOrNull() ?: SiteId.PTT_BEAUTY,
+                    ),
                 )
 
                 var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
@@ -95,6 +99,11 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.Feed -> {
                         FeedScreen(
                             viewModel = feedViewModel,
+                            orderedSites = orderedSites,
+                            onSiteOrderChange = { next ->
+                                orderedSites = next
+                                app.customSiteOrder = next
+                            },
                             pttMinPushCount = pttMinPushCount,
                             onPttMinPushCountChange = { next ->
                                 pttMinPushCount = next
