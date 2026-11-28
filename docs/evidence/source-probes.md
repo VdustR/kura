@@ -138,3 +138,7 @@ both thumbnail and original URLs; live Dcard verification remains gated.
 Everia, Buondua, CosplayTele, 4KHD, MissKon, EliteBabes and PornPics use the
 card or JSON fields documented above. V2PH home links wrap card images.
 Keep each source's URL and transport when a listing already supplied a cover.
+
+Each of the 24 V2PH home album cover links was inside a .card with its own
+.album-photos .badge containing a decimal count followed by P. This count
+can be displayed alongside its cover without opening any album.

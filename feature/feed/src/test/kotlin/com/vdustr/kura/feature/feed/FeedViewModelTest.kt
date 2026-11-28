@@ -65,7 +65,7 @@ class FeedViewModelTest {
     }
 
     @Test
-    fun `a board cover renders without fetching the article even when its count is unknown`() = runTest {
+    fun `the supplied cover stays visible while a missing count loads`() = runTest {
         val post =
             PostSummary(
                 "a",
@@ -77,15 +77,28 @@ class FeedViewModelTest {
                 coverUrl = "https://example.org/cover.jpg",
                 coverFetchViaBrowser = true,
             )
-        val source = FakeFeedSiteSource(mapOf(null to SourceResult.Success(PostPage(listOf(post)))))
+        val complete = post.copy(id = "b", imageCountHint = 12)
+        val details = CompletableDeferred<PostDetail>()
+        val requested = mutableListOf<String>()
+        val source = object : SiteSource by FakeFeedSiteSource(
+            mapOf(
+                null to SourceResult.Success(PostPage(listOf(post, complete))),
+            ),
+        ) {
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+                requested.add(summary.id)
+                return SourceResult.Success(details.await())
+            }
+        }
         val vm = FeedViewModel(source)
         advanceUntilIdle()
-        for (allowed in listOf(false, true)) {
-            vm.onVisiblePostsChanged(listOf(post.id), prefetchAllowed = allowed)
-            advanceUntilIdle()
-            assertTrue(source.detailCalls.isEmpty())
-            assertEquals(post, vm.uiState.value.posts.single())
-        }
+        vm.onVisiblePostsChanged(listOf(post.id, complete.id), prefetchAllowed = false)
+        advanceUntilIdle()
+        assertEquals(listOf(post.id), requested)
+        assertEquals(listOf(post, complete), vm.uiState.value.posts)
+        details.complete(PostDetail(post, mediaItems = listOf(MediaItem("1", "https://example.org/original.jpg"))))
+        advanceUntilIdle()
+        assertEquals(listOf(post.copy(imageCountHint = 1), complete), vm.uiState.value.posts)
     }
 
     @Test

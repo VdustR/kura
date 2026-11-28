@@ -182,6 +182,7 @@ class V2phSource(
                 author = "v2ph",
                 url = url,
                 coverUrl = coverUrl,
+                imageCountHint = albumLinks.firstNotNullOfOrNull { it.imageCount },
                 coverFetchViaBrowser = true,
             )
         }

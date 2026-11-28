@@ -163,7 +163,7 @@ class FeedViewModel(
             val currentState = _uiState.value
             val currentPostsById = currentState.posts.associateBy { it.id }
             val candidates = windowIds.mapNotNull { currentPostsById[it] }.filter { post ->
-                post.coverUrl.isNullOrBlank() &&
+                (post.coverUrl.isNullOrBlank() || post.imageCountHint == null) &&
                     post.id !in currentState.enrichedIds &&
                     post.id !in currentState.enrichingIds &&
                     !enrichmentJobs.containsKey(post.id)
@@ -191,7 +191,7 @@ class FeedViewModel(
                                     val updatedPosts = current.posts.map { item ->
                                         if (item.id == post.id) {
                                             item.withFallbackCover(firstMedia).copy(
-                                                imageCountHint = count,
+                                                imageCountHint = item.imageCountHint ?: count,
                                             )
                                         } else {
                                             item

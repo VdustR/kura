@@ -485,7 +485,11 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     const label = (a.innerText || (img ? img.getAttribute('alt') : '') || '').trim();
                     if (!imgSrc && !label) continue;
                     seenLinks.add(href);
-                    links.push({ url: href, text: label.slice(0, 200), imageUrl: imgSrc });
+                    const badge = location.hostname === 'www.v2ph.com' && a.pathname.startsWith('/album/')
+                      ? a.closest('.card')?.querySelector('.album-photos .badge')?.textContent.trim() : '';
+                    const count = /^([0-9]+)P$/i.exec(badge || '');
+                    links.push({ url: href, text: label.slice(0, 200), imageUrl: imgSrc,
+                      imageCount: count ? Number(count[1]) : null });
                   }
                   return JSON.stringify({
                     url: location.href,
@@ -520,6 +524,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                         url = url,
                         text = obj.optString("text").trim(),
                         imageUrl = obj.optString("imageUrl").trim().takeIf { it.isNotBlank() },
+                        imageCount = obj.optInt("imageCount", -1).takeIf { it >= 0 },
                     ),
                 )
             }
