@@ -117,7 +117,8 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                         }
                                         lastCount = count
                                         val ready =
-                                            parsed.optBoolean("restricted") ||
+                                            parsed.optBoolean("boardReady") ||
+                                                parsed.optBoolean("restricted") ||
                                                 (gallery?.observe(images) ?: (count > 0 && settledRounds >= 1))
                                         if (gallery == null && !ready) {
                                             webView.evaluateJavascript("window.scrollBy(0, 800);", null)
@@ -411,6 +412,26 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                       .map(a => ({url: a.href, text: [a.innerText, a.title, a.getAttribute('aria-label')].filter(Boolean).join(' ')}));
                     return JSON.stringify({url: location.href, isChallenge, restricted, images, links,
                       text: document.querySelector('h1')?.innerText || ''});
+                  }
+                  if (location.hostname === 'www.v2ph.com' &&
+                      (location.pathname.startsWith('/category/') || location.pathname.startsWith('/country/'))) {
+                    const links = [];
+                    for (const card of document.querySelectorAll('.card')) {
+                      const anchors = Array.from(card.querySelectorAll('a[href^="/album/"]'));
+                      const title = anchors.find(a => a.textContent.trim());
+                      if (!title) continue;
+                      const img = anchors.find(a => a.href === title.href && a.querySelector('img'))?.querySelector('img');
+                      const badge = card.querySelector('.album-photos .badge')?.textContent.trim();
+                      const count = /^([0-9]+)P$/i.exec(badge || '');
+                      links.push({url: title.href, text: title.textContent.trim(),
+                        imageUrl: img?.getAttribute('data-src') || img?.currentSrc || img?.src || '',
+                        imageCount: count ? Number(count[1]) : null});
+                    }
+                    const ready = links.length > 0 && document.readyState !== 'loading';
+                    for (const a of document.querySelectorAll('.pagination a[href]')) {
+                      links.push({url: a.href, text: a.textContent.trim()});
+                    }
+                    return JSON.stringify({url: location.href, boardReady: ready, isChallenge, images: [], links});
                   }
                   const blockedHints = [
                     'avatar', 'icon', 'logo', 'emoji', 'badge', 'banner', 'ads',

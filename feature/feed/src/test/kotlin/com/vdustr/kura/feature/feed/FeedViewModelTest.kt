@@ -266,6 +266,27 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `switching back restores appended posts and their cursor`() = runTest {
+        val post = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "First", "", "/1")
+        val source = FakeFeedSiteSource(
+            mapOf(
+                null to SourceResult.Success(PostPage(listOf(post), "2")),
+                "2" to SourceResult.Success(PostPage(listOf(post.copy(id = "2")), "3")),
+            ),
+        )
+        val vm = FeedViewModel(mapOf(SiteId.PTT_BEAUTY to source, SiteId.EVERIA to source))
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        vm.selectSite(SiteId.EVERIA)
+        advanceUntilIdle()
+        vm.selectSite(SiteId.PTT_BEAUTY)
+        advanceUntilIdle()
+        assertEquals(listOf("1", "2"), vm.uiState.value.posts.map { it.id })
+        assertEquals("3", vm.uiState.value.nextCursor)
+    }
+
+    @Test
     fun `switching sites while enrichments are in-flight does not throw ConcurrentModificationException`() = runTest {
         val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
         val p2 = PostSummary("2", SiteId.PTT_BEAUTY, "Beauty", "Post 2", "b", "https://ptt.cc/2")

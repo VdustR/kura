@@ -41,7 +41,10 @@ class FeedViewModel(
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
-    private val consumedCursors = mutableSetOf<String>()
+    private val savedFeeds = mutableMapOf<SiteId, FeedUiState>()
+    private val cursorsBySite = mutableMapOf<SiteId, MutableSet<String>>()
+    private val consumedCursors: MutableSet<String>
+        get() = cursorsBySite.getOrPut(_uiState.value.selectedSite) { mutableSetOf() }
     private var boardJob: Job? = null
     private var pendingEnrichJob: Job? = null
 
@@ -232,22 +235,19 @@ class FeedViewModel(
 
     fun selectSite(siteId: SiteId) {
         if (siteId == _uiState.value.selectedSite || !sources.containsKey(siteId)) return
-        consumedCursors.clear()
+        boardJob?.cancel()
         cancelAllEnrichments()
-        _uiState.update {
-            it.copy(
-                selectedSite = siteId,
-                posts = emptyList(),
-                nextCursor = null,
-                isLoadingInitial = false,
+        val previous = _uiState.value
+        if (previous.posts.isNotEmpty()) {
+            savedFeeds[previous.selectedSite] = previous.copy(
                 isRefreshing = false,
                 isLoadingMore = false,
                 enrichingIds = emptySet(),
-                enrichedIds = emptySet(),
-                failure = null,
             )
         }
-        loadInitial()
+        val saved = savedFeeds.remove(siteId)
+        _uiState.value = saved ?: FeedUiState(selectedSite = siteId, supportedSites = sources.keys)
+        if (saved == null) loadInitial()
     }
 
     private fun cancelAllEnrichments() {

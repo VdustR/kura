@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Supported v1 source identifiers. */
 @Serializable
-enum class SiteId(val displayName: String) {
+enum class SiteId(val displayName: String, val v2phDirectory: String? = null) {
     PTT_BEAUTY("PTT 表特"),
     JKF_CLASSIC_BEAUTY("JKF 經典美圖"),
     JKF_COOL_PHOTO("JKF 清涼寫真"),
@@ -17,6 +17,24 @@ enum class SiteId(val displayName: String) {
     MISSKON("MissKon"),
     ELITEBABES("EliteBabes"),
     PORNPICS("PornPics"),
+    V2PH_SEXY_GIRLS("V2PH・性感美女", "/category/sexy-girls"),
+    V2PH_NVSHEN("V2PH・女神", "/category/nvshen"),
+    V2PH_SHORT_HAIR("V2PH・短髮", "/category/short-hair"),
+    V2PH_PURE("V2PH・清純", "/category/pure"),
+    V2PH_UNDERWEAR_BEAUTY("V2PH・內衣美女", "/category/underwear-beauty"),
+    V2PH_MAGAZINE("V2PH・雜誌", "/category/magazine"),
+    V2PH_GLAMOUR_MODELS("V2PH・嫩模", "/category/glamour-models"),
+    V2PH_BEAUTIFUL_LEGS("V2PH・美腿", "/category/beautiful-legs"),
+    V2PH_JAPANESE_GIRLS("V2PH・日本少女", "/category/japanese-girls"),
+    V2PH_BEST_QUALITY("V2PH・極品", "/category/best-quality"),
+    V2PH_OUTSIDE("V2PH・外拍", "/category/outside"),
+    V2PH_BIKINI_GIRLS("V2PH・比基尼", "/category/bikini-girls"),
+    V2PH_CHINA("V2PH・中國大陸", "/country/china"),
+    V2PH_JAPAN("V2PH・日本", "/country/japan"),
+    V2PH_SOUTH_KOREA("V2PH・韓國", "/country/south-korea"),
+    V2PH_TAIWAN("V2PH・台灣", "/country/taiwan"),
+    V2PH_THAILAND("V2PH・泰國", "/country/thailand"),
+    V2PH_EUROPE("V2PH・歐美", "/country/europe"),
 }
 
 @Serializable

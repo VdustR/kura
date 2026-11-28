@@ -160,3 +160,10 @@ The home WordPress query block linked to `?query-3-page=2`. Its first article
 differed from the home page, and its numbered pager included
 `?query-3-page=3&cst`. The previous adapter looked for a path marker absent
 from the home pager.
+
+The V2PH home navigation exposed 12 distinct topic directories and six
+country/region directories. A plain HTTP request for the magazine directory
+returned 403. In Chrome Stable it displayed 16 album cards and a link to
+the same directory with page=2. The China directory on page 2 included 16
+album cards among 22 cards; other cards linked to profiles. A directory's
+pager is independent of the home page and of every other directory.

@@ -20,30 +20,41 @@ class V2phSource(
     private val browserPageFetcher: BrowserPageFetcher,
     private val mediaResolver: MediaResolver,
     private val baseUrl: String = "https://www.v2ph.com",
+    override val siteId: SiteId = SiteId.V2PH,
 ) : SiteSource {
 
-    override val siteId: SiteId = SiteId.V2PH
+    private val directory = siteId.v2phDirectory
 
     override val defaultBoards: List<Board> =
         listOf(
             Board(
-                siteId = SiteId.V2PH,
-                boardKey = "all",
-                title = "v2ph",
+                siteId = siteId,
+                boardKey = directory ?: "all",
+                title = siteId.displayName,
                 isAdult = true,
             ),
         )
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-        val url = baseUrl.trimEnd('/') + "/"
-        if (cursor != null) return SourceResult.Success(PostPage(emptyList(), nextCursor = null))
+        val listing = origin.resolve(directory ?: "/")!!
+        val number = cursor?.toIntOrNull() ?: 1
+        if (cursor != null && (directory == null || number < 2 || number.toString() != cursor)) {
+            return SourceResult.Success(PostPage(emptyList()))
+        }
+        val url = if (number ==
+            1
+        ) {
+            listing.toString()
+        } else {
+            listing.newBuilder().addQueryParameter("page", cursor).build().toString()
+        }
 
         return when (val page = browserPageFetcher.extractRenderedPage(url)) {
             BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
             is BrowserPageResult.VerificationRequired ->
                 SourceResult.Failure(
                     FetchFailure.VerificationRequired(
-                        siteId = SiteId.V2PH,
+                        siteId = siteId,
                         verificationUrl = page.url,
                         reason = page.reason,
                     ),
@@ -53,11 +64,19 @@ class V2phSource(
                     FetchFailure.NetworkError(page.message),
                 )
             is BrowserPageResult.Success -> {
+                if (page.finalUrl !=
+                    url
+                ) {
+                    return SourceResult.Failure(FetchFailure.ParseError("Unexpected listing redirect"))
+                }
                 val items = parseAlbumLinks(page.links)
+                val next = (number + 1).toString()
+                val nextUrl = listing.newBuilder().addQueryParameter("page", next).build().toString()
+                val hasNext = directory != null && page.links.any { it.url == nextUrl }
                 if (items.isEmpty()) {
                     SourceResult.Failure(
                         FetchFailure.VerificationRequired(
-                            siteId = SiteId.V2PH,
+                            siteId = siteId,
                             verificationUrl = url,
                             reason = "v2ph 需要透過內建瀏覽器完成 Cloudflare 驗證後才能瀏覽相簿",
                         ),
@@ -66,7 +85,7 @@ class V2phSource(
                     SourceResult.Success(
                         PostPage(
                             items = items,
-                            nextCursor = null,
+                            nextCursor = next.takeIf { hasNext },
                         ),
                     )
                 }

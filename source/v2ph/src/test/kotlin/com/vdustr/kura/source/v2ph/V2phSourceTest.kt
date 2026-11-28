@@ -15,6 +15,36 @@ import org.junit.Test
 
 class V2phSourceTest {
     @Test
+    fun `an enabled directory only follows its own numbered pages and keeps the album identity`() = runTest {
+        val base = "https://www.v2ph.com"
+        val listing = "$base/category/magazine"
+        val requests = mutableListOf<String>()
+        val fetcher = object : BrowserPageFetcher {
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                jkfImageCount: Int?,
+            ): BrowserPageResult {
+                requests.add(url)
+                val links = listOf(
+                    BrowserLink("$base/album/sample.html", "Sample"),
+                    BrowserLink("$base/country/japan?page=3", "3"),
+                    BrowserLink("$listing?page=2", "2"),
+                )
+                return BrowserPageResult.Success(url, "", emptyList(), links)
+            }
+        }
+        val source = V2phSource(fetcher, DefaultMediaResolver(), siteId = SiteId.V2PH_MAGAZINE)
+        val first = (source.fetchBoardPosts("magazine") as SourceResult.Success).data
+        assertEquals(SiteId.V2PH, first.items.single().siteId)
+        assertEquals("all", first.items.single().boardKey)
+        assertEquals("2", first.nextCursor)
+        val last = (source.fetchBoardPosts("magazine", first.nextCursor) as SourceResult.Success).data
+        assertEquals(null, last.nextCursor)
+        assertEquals(listOf(listing, "$listing?page=2"), requests)
+    }
+
+    @Test
     fun `loads linked free pages in order and excludes VIP pages and recommendation covers`() = runTest {
         val album = "https://www.v2ph.com/album/ax58xm4z.html"
         val cover = "https://cdn.v2ph.com/cover.jpg"

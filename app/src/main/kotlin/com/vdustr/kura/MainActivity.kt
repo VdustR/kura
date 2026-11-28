@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.DisposableEffect
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
                 var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
                 val feedUiState by feedViewModel.uiState.collectAsState()
+                val siteScrollState = rememberScrollState()
                 val feedGridStates = remember { mutableMapOf<SiteId, LazyGridState>() }
                 var pttMinPushCount by remember { mutableIntStateOf(app.pttMinPushCount) }
                 var viewerReverseHorizontal by remember { mutableStateOf(app.viewerReverseHorizontal) }
@@ -125,6 +127,11 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.Feed -> {
                         FeedScreen(
                             viewModel = feedViewModel,
+                            onOpenArticleLink = { input ->
+                                val post = resolveArticleLink(input, feedUiState.posts, feedUiState.selectedSite)
+                                if (post != null) currentScreen = AppScreen.Reader(post)
+                                post != null
+                            },
                             onOpenSettings = { settingsOpen = true },
                             prefetchAllowed = prefetchAllowed,
                             orderedSites = orderedSites,
@@ -147,6 +154,7 @@ class MainActivity : ComponentActivity() {
                                 pttMinPushCount = next
                                 app.pttMinPushCount = next
                             },
+                            siteScrollState = siteScrollState,
                             gridState = feedGridStates.getOrPut(feedUiState.selectedSite) { LazyGridState() },
                             onPostClick = { post ->
                                 currentScreen = AppScreen.Reader(summary = post)
