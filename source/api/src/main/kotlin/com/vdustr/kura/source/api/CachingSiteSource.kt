@@ -4,9 +4,14 @@ import com.vdustr.kura.core.model.Board
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 interface PostDetailDiskStore {
     suspend fun read(key: String): PostDetail?
@@ -52,7 +57,13 @@ class CachingSiteSource(
         }
 
         if (!owner) {
-            return deferred.await()
+            return try {
+                deferred.await()
+            } catch (e: CancellationException) {
+                // A visible request can outlive the prefetch that first owned this key.
+                currentCoroutineContext().ensureActive()
+                fetchPostDetail(summary)
+            }
         }
 
         return try {
@@ -80,10 +91,10 @@ class CachingSiteSource(
             deferred.complete(result)
             result
         } catch (t: Throwable) {
-            mutex.withLock {
-                inFlight.remove(key)
+            withContext(NonCancellable) {
+                mutex.withLock { inFlight.remove(key) }
+                deferred.completeExceptionally(t)
             }
-            deferred.completeExceptionally(t)
             throw t
         }
     }

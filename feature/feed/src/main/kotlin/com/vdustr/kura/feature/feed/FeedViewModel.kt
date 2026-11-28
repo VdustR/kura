@@ -122,8 +122,12 @@ class FeedViewModel(
      * cancelled immediately on scroll, while new enrichment starts are debounced by 150ms so
      * fast flings do not spin up wasted WebView/network work.
      */
-    fun onVisiblePostsChanged(visibleIds: List<String>) {
-        if (visibleIds.isEmpty()) return
+    fun onVisiblePostsChanged(visibleIds: List<String>, prefetchAllowed: Boolean = true) {
+        if (visibleIds.isEmpty()) {
+            cancelAllEnrichments()
+            _uiState.update { it.copy(enrichingIds = emptySet()) }
+            return
+        }
         val state = _uiState.value
         val posts = state.posts
         if (posts.isEmpty()) return
@@ -134,7 +138,13 @@ class FeedViewModel(
 
         val minIdx = (visibleIndices.min() - PREFETCH_BEHIND_POSTS).coerceAtLeast(0)
         val maxIdx = (visibleIndices.max() + PREFETCH_AHEAD_POSTS).coerceAtMost(posts.lastIndex)
-        val windowPosts = posts.subList(minIdx, maxIdx + 1)
+        val windowPosts = if (prefetchAllowed) {
+            posts.subList(minIdx, maxIdx + 1)
+        } else {
+            posts.filter {
+                it.id in visibleSet
+            }
+        }
         val windowIds = windowPosts.mapTo(HashSet()) { it.id }
 
         val toCancel = enrichmentJobs.keys.filter { it !in windowIds }
@@ -153,7 +163,8 @@ class FeedViewModel(
             val currentState = _uiState.value
             val currentPostsById = currentState.posts.associateBy { it.id }
             val candidates = windowIds.mapNotNull { currentPostsById[it] }.filter { post ->
-                post.id !in currentState.enrichedIds &&
+                (prefetchAllowed || post.coverUrl == null || post.imageCountHint == null) &&
+                    post.id !in currentState.enrichedIds &&
                     post.id !in currentState.enrichingIds &&
                     !enrichmentJobs.containsKey(post.id)
             }

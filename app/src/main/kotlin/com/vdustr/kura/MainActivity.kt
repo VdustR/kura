@@ -86,6 +86,24 @@ class MainActivity : ComponentActivity() {
                 var pttMinPushCount by remember { mutableIntStateOf(app.pttMinPushCount) }
                 var viewerReverseHorizontal by remember { mutableStateOf(app.viewerReverseHorizontal) }
 
+                var settingsOpen by remember { mutableStateOf(false) }
+                var cacheMiB by remember { mutableIntStateOf(app.cacheLimitMiB) }
+                var prefetchMode by remember { mutableStateOf(app.prefetchMode) }
+                val prefetchAllowed = androidx.compose.runtime.key(prefetchMode) {
+                    remember(prefetchMode) {
+                        app.networkPolicy.eligibility(prefetchMode)
+                    }.collectAsState(initial = false).value
+                }
+                if (settingsOpen) {
+                    ReadingSettings(cacheMiB, prefetchMode, { limit ->
+                        app.setCacheLimit(limit)
+                        cacheMiB = limit
+                    }, { mode ->
+                        app.setPrefetchMode(mode)
+                        prefetchMode = mode
+                    }, { settingsOpen = false })
+                }
+
                 val verificationLauncher = rememberLauncherForActivityResult(
                     contract = WebViewVerificationContract(),
                 ) { completed ->
@@ -102,6 +120,8 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.Feed -> {
                         FeedScreen(
                             viewModel = feedViewModel,
+                            onOpenSettings = { settingsOpen = true },
+                            prefetchAllowed = prefetchAllowed,
                             orderedSites = orderedSites,
                             onSiteOrderChange = { next ->
                                 orderedSites = next
@@ -183,6 +203,8 @@ class MainActivity : ComponentActivity() {
 
                         ReaderScreen(
                             viewModel = readerViewModel,
+                            onOpenSettings = { settingsOpen = true },
+                            prefetchAllowed = prefetchAllowed,
                             smartPrefetcher = app.smartPrefetcher,
                             vaultMediaLocator = app.vaultStorage,
                             isOfflineVault = screen.offlineDetail != null,

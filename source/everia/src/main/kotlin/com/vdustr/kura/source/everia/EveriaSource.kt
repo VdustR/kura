@@ -10,6 +10,7 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -192,14 +193,14 @@ class EveriaSource(
             }.distinct()
     }
 
-    private fun fetchHtml(url: String): String {
+    private suspend fun fetchHtml(url: String): String {
         val request =
             Request
                 .Builder()
                 .url(url)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .build()
-        okHttpClient.newCall(request).execute().use { response ->
+        okHttpClient.newCall(request).useResponse { response ->
             if (!response.isSuccessful) {
                 throw HttpStatusException(response.code)
             }

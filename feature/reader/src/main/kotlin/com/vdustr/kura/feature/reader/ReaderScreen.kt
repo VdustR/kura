@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
@@ -127,6 +128,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenInWebView: (url: String, title: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
+    prefetchAllowed: Boolean = true,
+    onOpenSettings: () -> Unit,
     smartPrefetcher: SmartPrefetcher? = null,
     vaultMediaLocator: VaultMediaLocator = NoOpVaultMediaLocator,
     isOfflineVault: Boolean = false,
@@ -140,8 +143,8 @@ fun ReaderScreen(
     val gridState = rememberLazyGridState()
     val mediaItems = uiState.detail?.mediaItems.orEmpty()
 
-    LaunchedEffect(uiState.lastFocusedIndex, mediaItems.size) {
-        if (!isOfflineVault && mediaItems.isNotEmpty()) {
+    LaunchedEffect(prefetchAllowed, uiState.lastFocusedIndex, mediaItems.size) {
+        if (prefetchAllowed && !isOfflineVault && mediaItems.isNotEmpty()) {
             smartPrefetcher?.prefetchReaderWindow(
                 scope = this,
                 siteId = uiState.summary.siteId,
@@ -211,6 +214,7 @@ fun ReaderScreen(
                             }
                         },
                         actions = {
+                            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
                             val currentDetail = uiState.detail
                             if (!isOfflineVault &&
                                 currentDetail != null &&
@@ -314,6 +318,7 @@ fun ReaderScreen(
                         }
                         uiState.galleryMode == GalleryMode.WATERFALL -> {
                             WaterfallGallery(
+                                allowAhead = prefetchAllowed || isOfflineVault,
                                 mediaItems = mediaItems,
                                 siteId = uiState.summary.siteId,
                                 postId = uiState.summary.id,
@@ -329,6 +334,7 @@ fun ReaderScreen(
                         }
                         else -> {
                             GridGallery(
+                                allowAhead = prefetchAllowed || isOfflineVault,
                                 mediaItems = mediaItems,
                                 siteId = uiState.summary.siteId,
                                 postId = uiState.summary.id,
@@ -355,6 +361,7 @@ fun ReaderScreen(
             val viewerVisibilityScope = this
             val initialPage = (uiState.activeViewerIndex ?: 0).coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
             FullscreenMediaViewer(
+                allowAhead = prefetchAllowed || isOfflineVault,
                 mediaItems = mediaItems,
                 initialPage = initialPage,
                 siteId = uiState.summary.siteId,
@@ -385,6 +392,7 @@ fun ReaderScreen(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun WaterfallGallery(
+    allowAhead: Boolean,
     mediaItems: List<MediaItem>,
     siteId: SiteId,
     postId: String,
@@ -425,10 +433,16 @@ private fun WaterfallGallery(
                 ) {
                     key(item.id, nonce) {
                         SubcomposeAsyncImage(
-                            model = request,
+                            model = if (allowAhead ||
+                                listState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                            ) {
+                                request
+                            } else {
+                                null
+                            },
                             contentDescription = "圖片 ${index + 1}",
                             contentScale = ContentScale.FillWidth,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             loading = {
                                 Box(
                                     modifier = Modifier
@@ -460,6 +474,7 @@ private fun WaterfallGallery(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun GridGallery(
+    allowAhead: Boolean,
     mediaItems: List<MediaItem>,
     siteId: SiteId,
     postId: String,
@@ -505,7 +520,13 @@ private fun GridGallery(
                 ) {
                     key(item.id, nonce) {
                         SubcomposeAsyncImage(
-                            model = request,
+                            model = if (allowAhead ||
+                                gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                            ) {
+                                request
+                            } else {
+                                null
+                            },
                             contentDescription = "圖片 ${index + 1}",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -567,6 +588,7 @@ private fun GridGallery(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun FullscreenMediaViewer(
+    allowAhead: Boolean,
     mediaItems: List<MediaItem>,
     initialPage: Int,
     siteId: SiteId,
@@ -663,7 +685,13 @@ private fun FullscreenMediaViewer(
             ) {
                 key(item.id, nonce) {
                     ZoomableAsyncImage(
-                        model = request,
+                        model = if (allowAhead ||
+                            pagerState.layoutInfo.visiblePagesInfo.any { it.index == page }
+                        ) {
+                            request
+                        } else {
+                            null
+                        },
                         contentDescription = "全螢幕圖片 ${page + 1}",
                         state = zoomableImageState,
                         contentScale = ContentScale.Fit,
@@ -815,7 +843,13 @@ private fun FullscreenMediaViewer(
                                         },
                                 ) {
                                     SubcomposeAsyncImage(
-                                        model = thumbRequest,
+                                        model = if (allowAhead ||
+                                            thumbnailListState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                                        ) {
+                                            thumbRequest
+                                        } else {
+                                            null
+                                        },
                                         contentDescription = "縮圖 ${index + 1}",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),

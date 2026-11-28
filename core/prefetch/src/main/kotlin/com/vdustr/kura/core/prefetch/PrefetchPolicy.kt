@@ -2,11 +2,15 @@ package com.vdustr.kura.core.prefetch
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 enum class NetworkPrefetchMode {
-    WIFI_ONLY,
     ALWAYS,
+    UNMETERED,
     DISABLED,
 }
 
@@ -21,29 +25,28 @@ interface NetworkPolicyChecker {
     fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean
 }
 
-class AndroidNetworkPolicyChecker(private val context: Context) : NetworkPolicyChecker {
+class AndroidNetworkPolicyChecker(context: Context) : NetworkPolicyChecker {
+    private val manager = context.getSystemService(ConnectivityManager::class.java)
 
-    override fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean = when (mode) {
-        NetworkPrefetchMode.DISABLED -> false
-        NetworkPrefetchMode.ALWAYS -> isConnected()
-        NetworkPrefetchMode.WIFI_ONLY -> isUnmeteredOrWifi()
+    override fun shouldPrefetch(mode: NetworkPrefetchMode): Boolean {
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return mode != NetworkPrefetchMode.DISABLED &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (mode == NetworkPrefetchMode.ALWAYS || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
 
-    private fun isConnected(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    fun eligibility(mode: NetworkPrefetchMode) = callbackFlow {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(shouldPrefetch(mode))
+            }
 
-    private fun isUnmeteredOrWifi(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }
+            override fun onLost(network: Network) {
+                trySend(shouldPrefetch(mode))
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        trySend(shouldPrefetch(mode))
+        awaitClose { manager.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
 }

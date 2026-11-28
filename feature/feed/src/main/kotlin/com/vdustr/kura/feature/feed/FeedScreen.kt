@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ImageNotSupported
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -52,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -93,6 +95,8 @@ fun FeedScreen(
     onPostClick: (PostSummary) -> Unit,
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
+    prefetchAllowed: Boolean = true,
+    onOpenSettings: () -> Unit,
     onOpenVault: (() -> Unit)? = null,
     orderedSites: List<SiteId> = SiteId.entries,
     onSiteOrderChange: ((List<SiteId>) -> Unit)? = null,
@@ -111,17 +115,18 @@ fun FeedScreen(
         }
     }
 
-    LaunchedEffect(visiblePostIds, uiState.posts.size) {
-        if (visiblePostIds.isNotEmpty()) {
-            viewModel.onVisiblePostsChanged(visiblePostIds)
-        }
+    LaunchedEffect(visiblePostIds, uiState.posts.size, prefetchAllowed) {
+        viewModel.onVisiblePostsChanged(visiblePostIds, prefetchAllowed)
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.onVisiblePostsChanged(emptyList()) }
     }
 
-    val shouldLoadMore by remember(gridState) {
+    val shouldLoadMore by remember(gridState, prefetchAllowed) {
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 6
+            total > 0 && lastVisible >= total - (if (prefetchAllowed) 6 else 1)
         }
     }
 
@@ -152,6 +157,7 @@ fun FeedScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
                     if (onSiteOrderChange != null) {
                         IconButton(onClick = { showOrderDialog = true }) {
                             Icon(
@@ -254,6 +260,7 @@ fun FeedScreen(
                         ) { _, post ->
                             PostCoverCard(
                                 post = post,
+                                loadCover = prefetchAllowed || post.id in visiblePostIds,
                                 isEnriching = post.id in uiState.enrichingIds,
                                 onClick = { onPostClick(post) },
                             )
@@ -435,7 +442,7 @@ private fun PttPushFilterBar(minPushCount: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -> Unit) {
+private fun PostCoverCard(post: PostSummary, loadCover: Boolean, isEnriching: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val coverUrl = post.coverUrl
     val countHint = post.imageCountHint
@@ -459,7 +466,7 @@ private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    coverUrl != null -> {
+                    loadCover && coverUrl != null -> {
                         val request = remember(coverUrl, post.coverFetchViaBrowser, post.url) {
                             val dataModel: Any = if (post.coverFetchViaBrowser) {
                                 BrowserImageRequest(url = coverUrl, refererUrl = post.url)
