@@ -26,6 +26,7 @@ class V2phSourceTest {
                 jkfImageCount: Int?,
             ): BrowserPageResult {
                 requests.add(url)
+                if (url.endsWith("page=8")) return BrowserPageResult.Success(url, "", listOf(cover), restricted = true)
                 val n = url.substringAfter("?page=")
                 return BrowserPageResult.Success(
                     url,
@@ -33,6 +34,7 @@ class V2phSourceTest {
                     listOf("https://cdn.v2ph.com/$n.jpg", cover),
                     listOf(
                         BrowserLink("$album?page=5", "5"),
+                        BrowserLink("$album?page=8", "8"),
                         BrowserLink("$album?page=7", "7"),
                         BrowserLink("$album?page=6", "6 VIP"),
                         BrowserLink("$album?page=6", "Next"),
@@ -44,7 +46,7 @@ class V2phSourceTest {
         }
         val source = V2phSource(fetcher, DefaultMediaResolver())
         val result = source.fetchPostDetail(PostSummary("ax58xm4z", SiteId.V2PH, "all", "Sample", "", "$album?page=5"))
-        assertEquals(listOf("$album?page=5", "$album?page=7"), requests)
+        assertEquals(listOf("$album?page=5", "$album?page=7", "$album?page=8"), requests)
         assertEquals(
             listOf("5.jpg", "7.jpg"),
             (result as SourceResult.Success).data.mediaItems.map {

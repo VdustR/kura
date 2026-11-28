@@ -116,9 +116,9 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                             settledRounds = 0
                                         }
                                         lastCount = count
-                                        val ready = gallery?.observe(images) ?: (
-                                            count > 0 && settledRounds >= 1 && parsed.optBoolean("atEnd", true)
-                                            )
+                                        val ready =
+                                            parsed.optBoolean("restricted") ||
+                                                (gallery?.observe(images) ?: (count > 0 && settledRounds >= 1))
                                         if (gallery == null && !ready) {
                                             webView.evaluateJavascript("window.scrollBy(0, 800);", null)
                                         }
@@ -134,6 +134,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                                     text = parsed.optString("text", ""),
                                                     imageUrls = collected,
                                                     links = parseLinks(parsed),
+                                                    restricted = parsed.optBoolean("restricted"),
                                                 ),
                                             )
                                             return@launch
@@ -172,6 +173,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                         urls
                                     } ?: finalImages,
                                     links = parseLinks(finalParsed),
+                                    restricted = finalParsed?.optBoolean("restricted") == true,
                                 ),
                             )
                         }
@@ -398,6 +400,18 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     title.includes('Just a moment') ||
                     !!document.querySelector('iframe[src*="challenges.cloudflare.com"], .cf-turnstile') ||
                     bodyText.includes('確認您的連線是安全的');
+                  if (location.hostname === 'www.v2ph.com' && location.pathname.startsWith('/album/')) {
+                    const images = Array.from(document.querySelectorAll('.photos-list img.album-photo'))
+                      .filter(img => !img.closest('[hidden], [aria-hidden="true"]'))
+                      .map(img => img.currentSrc || img.src)
+                      .filter(url => url.startsWith('https://'));
+                    const restricted = !images.length && !!document.querySelector('a[href*="from=album_vip"]');
+                    const links = Array.from(document.querySelectorAll('.pagination a[href]'))
+                      .filter(a => !a.closest('.disabled, [aria-disabled="true"]'))
+                      .map(a => ({url: a.href, text: [a.innerText, a.title, a.getAttribute('aria-label')].filter(Boolean).join(' ')}));
+                    return JSON.stringify({url: location.href, isChallenge, restricted, images, links,
+                      text: document.querySelector('h1')?.innerText || ''});
+                  }
                   const blockedHints = [
                     'avatar', 'icon', 'logo', 'emoji', 'badge', 'banner', 'ads',
                     'button', 'loading', 'spinner', 'checkin', 'signin', 'sign-in',
@@ -418,7 +432,6 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     }
                     return false;
                   };
-                  const album = location.hostname === 'www.v2ph.com' && location.pathname.startsWith('/album/');
                   const urls = [];
                   const seen = new Set();
                   const addCandidate = (raw, el, w, h) => {
@@ -428,11 +441,6 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     const lower = trimmed.toLowerCase();
                     if (blockedHints.some(h => lower.includes(h))) return;
                     if (isUiChrome(el)) return;
-                    if (album) {
-                      const a = el.closest('a[href]');
-                      if (a && new URL(a.href, location.href).pathname.startsWith('/album/') &&
-                          new URL(a.href, location.href).pathname !== location.pathname) return;
-                    }
                     const looksLikeContentCdn =
                       lower.includes('/attachment/') ||
                       lower.includes('mymyatt') ||
@@ -453,7 +461,6 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                   for (const img of imgs) {
                     const w = img.naturalWidth || 0;
                     const h = img.naturalHeight || 0;
-                    if (album && img.closest('[hidden], [aria-hidden="true"]')) continue;
                     const raw = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '';
                     addCandidate(raw, img, w, h);
                   }
@@ -469,26 +476,24 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                   const seenLinks = new Set();
                   const anchors = Array.from(document.querySelectorAll('a[href]'));
                   for (const a of anchors) {
-                    if (isUiChrome(a) && !(album && a.pathname === location.pathname)) continue;
-                    if (album && (a.matches('[aria-disabled="true"]') || a.closest('.disabled'))) continue;
+                    if (isUiChrome(a)) continue;
                     const href = (a.href || '').trim();
                     if (!href.startsWith('http://') && !href.startsWith('https://')) continue;
                     if (seenLinks.has(href)) continue;
                     const img = a.querySelector('img');
                     const imgSrc = img ? (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '').trim() : '';
                     const label = (a.innerText || (img ? img.getAttribute('alt') : '') || '').trim();
-                    if (!imgSrc && !label && !(album && a.pathname === location.pathname)) continue;
+                    if (!imgSrc && !label) continue;
                     seenLinks.add(href);
-                    links.push({ url: href, text: (album ? [label, a.title, a.getAttribute("aria-label")].filter(Boolean).join(" ") : label).slice(0, 200), imageUrl: imgSrc });
+                    links.push({ url: href, text: label.slice(0, 200), imageUrl: imgSrc });
                   }
                   return JSON.stringify({
                     url: location.href,
-                    atEnd: !album || window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
                     isChallenge: isChallenge,
                     requiresLogin: requiresLogin,
                     text: bodyText.slice(0, 2000),
                     images: urls,
-                    links: album ? links : links.slice(0, 120)
+                    links: links.slice(0, 120)
                   });
                 })();
                 """.trimIndent()

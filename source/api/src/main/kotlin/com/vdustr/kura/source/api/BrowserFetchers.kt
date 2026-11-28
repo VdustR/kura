@@ -10,6 +10,7 @@ sealed interface BrowserPageResult {
         val text: String,
         val imageUrls: List<String>,
         val links: List<BrowserLink> = emptyList(),
+        val restricted: Boolean = false,
     ) : BrowserPageResult
 
     data class VerificationRequired(val url: String, val reason: String) : BrowserPageResult

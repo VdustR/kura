@@ -111,3 +111,11 @@ The CosplayTele Castorice article returned HTTP 200 and used cosplaytele.com
 for its images. OpenSSL verified the host's WE1 / GTS Root R4 chain on the
 test connection. The API 36 app displayed the board. A device reported a
 certificate-path validation failure; its peer chain remains unknown.
+
+Authorized inspection in signed-in Chrome Stable showed the reported fifth
+page had an explicit upgrade link (`from=album_vip`), zero album photos,
+four related cards and no album pagination. A linked readable album used
+a hyphenated slug, ten `.photos-list img.album-photo` elements with ordinary
+HTTPS src attributes and a `.pagination` containing links to pages 2, 3,
+4 and 20. Some photos are smaller site-provided previews. Read exactly
+the displayed sources. Recommendation cards have separate markup.

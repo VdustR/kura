@@ -82,9 +82,12 @@ class V2phSource(
 
     private val origin = requireNotNull(baseUrl.toHttpUrlOrNull())
 
-    private fun ownsAlbum(url: HttpUrl): Boolean =
-        url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port &&
-            url.username.isEmpty() && url.password.isEmpty() && ALBUM_ID_REGEX.matches(url.encodedPath)
+    private fun ownsAlbum(url: HttpUrl): Boolean = url.scheme == origin.scheme &&
+        url.host == origin.host &&
+        url.port == origin.port &&
+        url.username.isEmpty() &&
+        url.password.isEmpty() &&
+        ALBUM_ID_REGEX.matches(url.encodedPath)
 
     override fun canReuseDetail(summary: PostSummary, detail: PostDetail): Boolean = false
 
@@ -109,6 +112,7 @@ class V2phSource(
         val visited = mutableSetOf<Int>()
         val images = sortedMapOf<Int, List<String>>()
         var body = ""
+        var encounteredVip = false
         while (pending.isNotEmpty() && visited.size < 500) {
             val number = pending.firstKey()
             val url = pending.remove(number) ?: continue
@@ -129,7 +133,11 @@ class V2phSource(
                         val path = link.url.toHttpUrlOrNull()?.encodedPath
                         path != null && ALBUM_ID_REGEX.matches(path) && pageNumber(link.url) == null
                     }.mapNotNull { it.imageUrl }.toSet()
-                    images[number] = page.imageUrls.filterNot(covers::contains)
+                    if (page.restricted) {
+                        encounteredVip = true
+                    } else {
+                        images[number] = page.imageUrls.filterNot(covers::contains)
+                    }
                     for (link in page.links) {
                         val target = pageNumber(link.url) ?: continue
                         if (link.text.contains("VIP", ignoreCase = true)) {
@@ -148,7 +156,10 @@ class V2phSource(
             val item = mediaResolver.resolve(raw, media.size) ?: continue
             if (seen.add(item.url)) media.add(item.copy(id = "${summary.id}-${media.size}", fetchViaBrowser = true))
         }
-        if (media.isEmpty()) return SourceResult.Failure(FetchFailure.ParseError("此相簿沒有可讀取的圖片"))
+        if (media.isEmpty()) {
+            val reason = if (encounteredVip) "此相簿需要 VIP，目前沒有可讀取的圖片。" else "此相簿沒有可讀取的圖片"
+            return SourceResult.Failure(FetchFailure.ParseError(reason))
+        }
         return SourceResult.Success(
             PostDetail(summary.copy(coverUrl = media.first().url, imageCountHint = media.size), body, media),
         )
@@ -183,6 +194,6 @@ class V2phSource(
     }
 
     private companion object {
-        val ALBUM_ID_REGEX = Regex("/album/([A-Za-z0-9]+)(?:[.]html)?/?")
+        val ALBUM_ID_REGEX = Regex("/album/([A-Za-z0-9_-]+)(?:[.]html)?/?")
     }
 }
