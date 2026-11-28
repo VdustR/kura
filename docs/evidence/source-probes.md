@@ -44,6 +44,13 @@ This document records verified external-system observations for Kura v1 target s
 
 The public list for board 234 advertised 78 images and zero videos for thread 799871544866557. A normal GET of the linked document returned HTTP 200 with three initial HTML image elements. The detail API returned HTTP 403 in the unauthenticated probe. In a fresh browser the publicly rendered article contained 77 distinct image elements inside its editor body, all with relative src attributes. Many had no currentSrc yet because they were lazy-loaded. The document itself had no vertical scroll range, while its inner scroller extended beyond 57,000 pixels. In the same DOM the previous extractor returned 24 URLs. The article-scoped extractor returned all 77 in order, and all 77 images decoded during ordinary browser scrolling. The Android reader also reported 77. The public list and rendered article differ by one image. Keep site verification separate from gallery completeness.
 
+A follow-up on board 234 compared the public list with unique first-post DOM
+image URLs for six threads. List/body counts were 18/17 (796125403231236),
+78/77, 98/97, 32/31, 15/14, and 16/15. The designated cover was present
+in every body. The list's preview repeated the cover in some cases only.
+The server's counting formula is undocumented. Use the rendered body's
+unique media URLs for the observed count and keep the list count as a hint.
+
 ### Established vs Unverified
 - **Established:** JKF board metadata and article lists are publicly readable via JSON API, while article details on adult boards `1140` and `234` return `HTTP 403` without an authenticated/age-verified session.
 - **Unverified:** Exact detail JSON schema and image attachment URLs/Referer rules once a user completes verification in the in-app WebView (to be verified when implementing `:source:jkf`).

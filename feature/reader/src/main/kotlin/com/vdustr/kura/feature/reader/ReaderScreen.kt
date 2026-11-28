@@ -293,19 +293,14 @@ fun ReaderScreen(
                                 }, modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        val expected = uiState.detail?.summary?.imageCountHint ?: 0
-                        if (!isOfflineVault &&
-                            uiState.detail != null &&
-                            expected > mediaItems.size &&
-                            uiState.summary.siteId in setOf(SiteId.JKF_CLASSIC_BEAUTY, SiteId.JKF_COOL_PHOTO)
-                        ) {
+                        if (!isOfflineVault && uiState.detail?.gallerySettled == false) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    "這一頁有 ${mediaItems.size} 張，列表標示 $expected 張",
+                                    "已取得 ${mediaItems.size} 張，圖片可能尚未載齊",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 androidx.compose.material3.TextButton(

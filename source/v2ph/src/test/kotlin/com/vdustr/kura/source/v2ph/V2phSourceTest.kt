@@ -23,7 +23,7 @@ class V2phSourceTest {
             override suspend fun extractRenderedPage(
                 url: String,
                 maxWaitMs: Long,
-                jkfImageCount: Int?,
+                collectJkfGallery: Boolean,
             ): BrowserPageResult {
                 requests.add(url)
                 val links = listOf(
@@ -53,7 +53,7 @@ class V2phSourceTest {
             override suspend fun extractRenderedPage(
                 url: String,
                 maxWaitMs: Long,
-                jkfImageCount: Int?,
+                collectJkfGallery: Boolean,
             ): BrowserPageResult {
                 requests.add(url)
                 if (url.endsWith("page=8")) return BrowserPageResult.Success(url, "", listOf(cover), restricted = true)
@@ -92,7 +92,7 @@ class V2phSourceTest {
                 override suspend fun extractRenderedPage(
                     url: String,
                     maxWaitMs: Long,
-                    jkfImageCount: Int?,
+                    collectJkfGallery: Boolean,
                 ): BrowserPageResult = BrowserPageResult.VerificationRequired(
                     url = url,
                     reason = "Cloudflare",
@@ -111,7 +111,7 @@ class V2phSourceTest {
                 override suspend fun extractRenderedPage(
                     url: String,
                     maxWaitMs: Long,
-                    jkfImageCount: Int?,
+                    collectJkfGallery: Boolean,
                 ): BrowserPageResult = if (url == "https://www.v2ph.com/") {
                     BrowserPageResult.Success(
                         finalUrl = url,

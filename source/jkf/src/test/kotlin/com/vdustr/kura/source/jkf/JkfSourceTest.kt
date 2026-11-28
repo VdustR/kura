@@ -140,7 +140,7 @@ class JkfSourceTest {
             override suspend fun extractRenderedPage(
                 url: String,
                 maxWaitMs: Long,
-                jkfImageCount: Int?,
+                collectJkfGallery: Boolean,
             ): BrowserPageResult = BrowserPageResult.Success(
                 finalUrl = url,
                 text = "JKF body",
@@ -172,28 +172,33 @@ class JkfSourceTest {
     }
 
     @Test
-    fun `partial persisted and newly rendered galleries are retried until the advertised count is met`() = runTest {
+    fun `retries partial galleries and reuses settled bodies below the list estimate`() = runTest {
         val summary =
             PostSummary(
                 "1",
                 SiteId.JKF_COOL_PHOTO,
                 "234",
-                "Sample",
+                "Unrelated title [999P]",
                 "Author",
                 "https://example.org",
-                imageCountHint = 78,
+                imageCountHint = 18,
             )
         var fetches = 0
         val browser = object : BrowserPageFetcher {
             override suspend fun extractRenderedPage(
                 url: String,
                 maxWaitMs: Long,
-                jkfImageCount: Int?,
+                collectJkfGallery: Boolean,
             ): BrowserPageResult {
-                assertEquals(78, jkfImageCount)
+                assertTrue(collectJkfGallery)
                 fetches++
-                val count = if (fetches == 1) 77 else 78
-                return BrowserPageResult.Success(url, "", (1..count).map { "https://jkforum.net/attachment/$it" })
+                val count = if (fetches == 1) 15 else 17
+                return BrowserPageResult.Success(
+                    url,
+                    "",
+                    (1..count).map { "https://jkforum.net/attachment/$it" },
+                    gallerySettled = fetches > 1,
+                )
             }
         }
         val adapter =
@@ -213,11 +218,12 @@ class JkfSourceTest {
             }
         }
         val cached = com.vdustr.kura.source.api.CachingSiteSource(adapter, diskStore = store)
-        for (count in listOf(77, 78, 78)) {
+        for (count in listOf(15, 17, 17)) {
             val result = cached.fetchPostDetail(summary) as SourceResult.Success
             assertEquals(count, result.data.mediaItems.size)
         }
-        assertEquals(78, saved.mediaItems.size)
+        assertEquals(17, saved.mediaItems.size)
+        assertTrue(saved.gallerySettled == true)
         assertEquals(2, fetches)
     }
 
@@ -227,7 +233,7 @@ class JkfSourceTest {
             override suspend fun extractRenderedPage(
                 url: String,
                 maxWaitMs: Long,
-                jkfImageCount: Int?,
+                collectJkfGallery: Boolean,
             ): BrowserPageResult = BrowserPageResult.Success(
                 finalUrl = url,
                 text = "JKF body",
