@@ -65,11 +65,11 @@ class SmartPrefetcher(
                 val job = scope.launch {
                     try {
                         semaphore.withPermit {
-                            mediaTarget.prefetch(item, sourceOrigin)
+                            if (policyChecker.shouldPrefetch(config.mode)) mediaTarget.prefetch(item, sourceOrigin)
                         }
                     } finally {
                         synchronized(lock) {
-                            readerJobs.remove(key)
+                            readerJobs.remove(key, coroutineContext[Job])
                         }
                     }
                 }
@@ -108,11 +108,11 @@ class SmartPrefetcher(
                 val job = scope.launch {
                     try {
                         semaphore.withPermit {
-                            siteSource.fetchPostDetail(post)
+                            if (policyChecker.shouldPrefetch(config.mode)) siteSource.fetchPostDetail(post)
                         }
                     } finally {
                         synchronized(lock) {
-                            feedJobs.remove(post.id)
+                            feedJobs.remove(post.id, coroutineContext[Job])
                         }
                     }
                 }

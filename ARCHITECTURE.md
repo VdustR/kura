@@ -9,7 +9,7 @@ Each adapter owns its site's pagination, parsing and verification detection. OkH
 ## Browsing and offline storage
 
 - `:feature:feed` loads boards and schedules nearby post prefetches. `:feature:reader` presents the gallery and fullscreen viewer. `:core:prefetch` schedules media requests under the current network policy.
-- Coil uses a memory cache capped at 22% of heap and a 512 MiB disk cache shared by HTTP and browser image fetching. Parsed post details have a separate disk store in the app cache. Android may evict cache files.
+- Coil uses a memory cache capped at 22% of heap and a configurable image disk cache (512 MiB by default) shared by HTTP and browser image fetching. Parsed post details have a separate disk store in the app cache. Android may evict cache files.
 - `:core:download` uses WorkManager to write archived media into app-private files. Room records each item, its reading position and its download status. The reader resolves archived files before requesting remote images.
 - `:feature:vault` can reopen an archive, retry downloads, or export completed media. CBZ export uses the Storage Access Framework and preserves the stored reading order.
 
@@ -19,4 +19,4 @@ Run Android Lint from the root to include library manifests. To trace WebView ex
 
 ## Product boundaries
 
-The current app has no standalone settings module. Network prefetch policies exist in core. Cache size is set at construction. Room defines bookmark and history tables, but the app has no bookmark or history screen. The repository has no app-specific baseline profile generator. Release builds can package profiles supplied by dependencies. The app uses manual dependency wiring and source-specific pagination.
+The app owns persisted reading preferences. The feed and reader observe default-network eligibility. The image cache drains active handles before reopening its Coil journal with a new size limit. Room defines bookmark and history tables, but the app has no bookmark or history screen. The repository has no app-specific baseline profile generator. Release builds can package profiles supplied by dependencies. The app uses manual dependency wiring and source-specific pagination.

@@ -65,6 +65,22 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `off enriches only visible posts and resumes the window when allowed`() = runTest {
+        val posts = (1..4).map {
+            PostSummary(it.toString(), SiteId.PTT_BEAUTY, "Beauty", "Post", "a", "https://example.org/$it")
+        }
+        val source = FakeFeedSiteSource(mapOf(null to SourceResult.Success(PostPage(posts, null))))
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+        vm.onVisiblePostsChanged(listOf("1", "3"), prefetchAllowed = false)
+        advanceUntilIdle()
+        assertEquals(listOf("1", "3"), source.detailCalls)
+        vm.onVisiblePostsChanged(listOf("1", "3"), prefetchAllowed = true)
+        advanceUntilIdle()
+        assertEquals(setOf("1", "2", "3", "4"), source.detailCalls.toSet())
+    }
+
+    @Test
     fun `loads initial page and appends deduplicated next page`() = runTest {
         val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
         val p2 = PostSummary("2", SiteId.PTT_BEAUTY, "Beauty", "Post 2", "b", "https://ptt.cc/2")

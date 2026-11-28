@@ -12,6 +12,7 @@ import com.vdustr.kura.source.api.BrowserPageResult
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +57,7 @@ class JkfSource(
                     .header("Accept", "application/json")
                     .build()
 
-                okHttpClient.newCall(request).execute().use { response ->
+                okHttpClient.newCall(request).useResponse { response ->
                     val body = response.body?.string().orEmpty()
                     if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
                         return@withContext SourceResult.Failure(
@@ -166,7 +167,7 @@ class JkfSource(
                     .header("Accept", "application/json")
                     .build()
 
-                okHttpClient.newCall(request).execute().use { response ->
+                okHttpClient.newCall(request).useResponse { response ->
                     val body = response.body?.string().orEmpty()
                     if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
                         return@withContext SourceResult.Failure(

@@ -37,7 +37,7 @@ The Article Gallery and Fullscreen Viewer MUST behave as one continuous surface:
 
 ## 4. Cache and prefetch settings
 
-This section defines future settings. Kura 0.1.1 uses a fixed image cache and has no settings screen. An app-specific privacy lock is outside the product scope.
+Reading settings apply immediately from the feed or reader. An app-specific privacy lock is outside the product scope.
 
 ### Image disk cache
 

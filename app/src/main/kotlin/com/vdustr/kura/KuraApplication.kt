@@ -4,8 +4,6 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
-import coil3.disk.DiskCache
-import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.vdustr.kura.core.database.KuraDatabase
@@ -18,6 +16,7 @@ import com.vdustr.kura.core.network.AndroidWebViewBrowserFetcher
 import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
+import com.vdustr.kura.core.prefetch.NetworkPrefetchMode
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.feature.feed.resolveOrderedSites
 import com.vdustr.kura.source.api.BrowserImageResult
@@ -25,7 +24,13 @@ import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.ptt.PttBeautySource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 
 class KuraApplication :
     Application(),
@@ -34,6 +39,37 @@ class KuraApplication :
 
     private val prefs by lazy {
         getSharedPreferences("kura_prefs", MODE_PRIVATE)
+    }
+
+    val networkPolicy by lazy { AndroidNetworkPolicyChecker(this) }
+    val cacheLimitMiB get() = prefs.getInt("image_cache_mib", 512)
+    val prefetchMode get() = NetworkPrefetchMode.entries.firstOrNull {
+        it.name == prefs.getString("prefetch_mode", null)
+    } ?: NetworkPrefetchMode.ALWAYS
+
+    private val cacheLimits = Channel<Int>(Channel.CONFLATED)
+    private val imageCache by lazy {
+        AdjustableImageCache(cacheDir.resolve("kura_image_cache").toOkioPath(), cacheLimitMiB * 1024L * 1024)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (limit in cacheLimits) imageCache.enforceLimit(limit * 1024L * 1024)
+        }
+        cacheLimits.trySend(cacheLimitMiB)
+    }
+
+    fun setCacheLimit(limit: Int) {
+        require(limit in listOf(256, 512, 1024))
+        prefs.edit().putInt("image_cache_mib", limit).apply()
+        cacheLimits.trySend(limit)
+    }
+
+    fun setPrefetchMode(mode: NetworkPrefetchMode) {
+        prefs.edit().putString("prefetch_mode", mode.name).apply()
+        smartPrefetcher.config = smartPrefetcher.config.copy(mode = mode)
+        if (!networkPolicy.shouldPrefetch(mode)) smartPrefetcher.cancelAll()
     }
 
     var pttMinPushCount: Int
@@ -112,19 +148,15 @@ class KuraApplication :
                     .maxSizePercent(this, 0.22)
                     .build()
             }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("kura_image_cache"))
-                    .maxSizeBytes(512L * 1024 * 1024)
-                    .build()
-            }
+            .diskCache { imageCache }
             .build()
     }
 
     val smartPrefetcher: SmartPrefetcher by lazy {
         SmartPrefetcher(
             mediaTarget = CoilMediaPrefetchTarget(this, imageLoader),
-            policyChecker = AndroidNetworkPolicyChecker(this),
+            policyChecker = networkPolicy,
+            initialConfig = com.vdustr.kura.core.prefetch.PrefetchConfig(mode = prefetchMode),
             vaultLocator = vaultStorage,
         )
     }
@@ -149,10 +181,13 @@ class KuraApplication :
             runCatching {
                 val editor = diskCache.openEditor(url)
                 if (editor != null) {
-                    diskCache.fileSystem.write(editor.data) {
-                        write(result.bytes)
+                    try {
+                        diskCache.fileSystem.write(editor.data) { write(result.bytes) }
+                        editor.commit()
+                    } catch (failure: Exception) {
+                        runCatching { editor.abort() }
+                        throw failure
                     }
-                    editor.commit()
                 }
             }
         }

@@ -10,6 +10,7 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -211,14 +212,14 @@ class PornPicsSource(
             }.distinct()
     }
 
-    private fun fetchBody(url: String): String {
+    private suspend fun fetchBody(url: String): String {
         val request =
             Request
                 .Builder()
                 .url(url)
                 .header("Accept", "text/html,application/json,*/*")
                 .build()
-        okHttpClient.newCall(request).execute().use { response ->
+        okHttpClient.newCall(request).useResponse { response ->
             if (!response.isSuccessful) {
                 throw HttpStatusException(response.code)
             }

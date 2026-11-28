@@ -9,6 +9,7 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,7 +119,7 @@ class PttBeautySource(
     ): SourceResult<T> = withContext(ioDispatcher) {
         try {
             val request = Request.Builder().url(targetUrl).build()
-            okHttpClient.newCall(request).execute().use { response ->
+            okHttpClient.newCall(request).useResponse { response ->
                 val finalUrl = response.request.url.toString()
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
