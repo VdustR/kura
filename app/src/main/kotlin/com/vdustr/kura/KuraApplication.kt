@@ -84,6 +84,18 @@ class KuraApplication :
             prefs.edit().putBoolean("viewer_reverse_horizontal", value).apply()
         }
 
+    var hiddenSites: Set<SiteId>
+        get() {
+            val saved = prefs.getStringSet("hidden_sites", emptySet()).orEmpty()
+            return customSiteOrder.filter {
+                it.name in saved
+            }.toSet().takeIf { it.size < customSiteOrder.size }.orEmpty()
+        }
+        set(value) {
+            require(customSiteOrder.any { it !in value })
+            prefs.edit().putStringSet("hidden_sites", value.map { it.name }.toSet()).apply()
+        }
+
     var customSiteOrder: List<SiteId>
         get() {
             val saved = prefs.getString("site_order", null)

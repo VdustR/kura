@@ -16,24 +16,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.ImageNotSupported
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,6 +71,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +91,8 @@ import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.RefererPolicy
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.RefererPolicyInterceptor
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val HairlineDivider = Color(0xFF252932)
 private val SkeletonSurface = Color(0xFF1C1F26)
@@ -99,6 +108,8 @@ fun FeedScreen(
     onOpenSettings: () -> Unit,
     onOpenVault: (() -> Unit)? = null,
     orderedSites: List<SiteId> = SiteId.entries,
+    hiddenSites: Set<SiteId> = emptySet(),
+    onHiddenSitesChange: (Set<SiteId>) -> Unit = {},
     onSiteOrderChange: ((List<SiteId>) -> Unit)? = null,
     pttMinPushCount: Int = 50,
     onPttMinPushCountChange: ((Int) -> Unit)? = null,
@@ -195,7 +206,7 @@ fun FeedScreen(
         ) {
             SiteFilterRow(
                 selectedSite = uiState.selectedSite,
-                orderedSites = orderedSites,
+                orderedSites = orderedSites.filterNot(hiddenSites::contains),
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
@@ -295,10 +306,13 @@ fun FeedScreen(
     if (showOrderDialog && onSiteOrderChange != null) {
         SiteOrderDialog(
             orderedSites = orderedSites,
+            hiddenSites = hiddenSites,
+            onHiddenSitesChange = onHiddenSitesChange,
             onMove = { from, to ->
                 onSiteOrderChange(moveSite(orderedSites, from, to))
             },
             onReset = {
+                onHiddenSitesChange(emptySet())
                 onSiteOrderChange(SiteId.entries.filter { it in uiState.supportedSites })
             },
             onDismiss = { showOrderDialog = false },
@@ -313,11 +327,6 @@ private fun SiteFilterRow(
     supportedSites: Set<SiteId>,
     onSelectSite: (SiteId) -> Unit,
 ) {
-    val displaySites = remember(orderedSites, supportedSites) {
-        val base = orderedSites.ifEmpty { SiteId.entries }
-        val extras = SiteId.entries.filter { it !in base && it in supportedSites }
-        base + extras
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -325,7 +334,7 @@ private fun SiteFilterRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        displaySites.forEach { site ->
+        orderedSites.forEach { site ->
             val supported = site in supportedSites
             val label = if (supported) site.displayName else "${site.displayName} (即將支援)"
             FilterChip(
@@ -345,42 +354,70 @@ private fun SiteFilterRow(
 @Composable
 private fun SiteOrderDialog(
     orderedSites: List<SiteId>,
+    hiddenSites: Set<SiteId>,
+    onHiddenSitesChange: (Set<SiteId>) -> Unit,
     onMove: (fromIndex: Int, toIndex: Int) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderableLazyListState(listState) { from, to -> onMove(from.index, to.index) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("自訂網站排序") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                orderedSites.forEachIndexed { index, site ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${index + 1}. ${site.displayName}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = { onMove(index, index - 1) },
-                            enabled = index > 0,
+            LazyColumn(state = listState) {
+                itemsIndexed(orderedSites, key = { _, site -> site.name }) { index, site ->
+                    ReorderableItem(reorder, key = site.name) { dragging ->
+                        val hidden = site in hiddenSites
+                        Row(
+                            Modifier.fillMaxWidth().background(
+                                if (dragging) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowUp,
-                                contentDescription = "上移 ${site.displayName}",
-                            )
-                        }
-                        IconButton(
-                            onClick = { onMove(index, index + 1) },
-                            enabled = index < orderedSites.lastIndex,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "下移 ${site.displayName}",
-                            )
+                            Box(
+                                Modifier.size(48.dp).draggableHandle().semantics {
+                                    customActions = buildList {
+                                        if (index >
+                                            0
+                                        ) {
+                                            add(
+                                                CustomAccessibilityAction("上移") {
+                                                    onMove(index, index - 1)
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index <
+                                            orderedSites.lastIndex
+                                        ) {
+                                            add(
+                                                CustomAccessibilityAction("下移") {
+                                                    onMove(
+                                                        index,
+                                                        index + 1,
+                                                    )
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Default.DragHandle, "拖曳 ${site.displayName}") }
+                            Text(site.displayName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            IconButton(
+                                enabled = hidden || orderedSites.count { it !in hiddenSites } > 1,
+                                onClick = {
+                                    onHiddenSitesChange(if (hidden) hiddenSites - site else hiddenSites + site)
+                                },
+                            ) {
+                                Icon(
+                                    if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    if (hidden) "顯示 ${site.displayName}" else "隱藏 ${site.displayName}",
+                                )
+                            }
                         }
                     }
                 }
