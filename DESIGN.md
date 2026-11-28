@@ -34,3 +34,25 @@ The Article Gallery and Fullscreen Viewer MUST behave as one continuous surface:
 - **Per-Item Image Failure (e.g., 403/404/timeout):** Non-blocking inline error card with host/status hint and 1-tap individual retry; never crash or abort the whole article.
 - **Verification Required (403 / Cloudflare / 18+ gate):** Clear inline banner or empty-state card explaining why the site blocked direct fetch, with a single primary CTA: **"使用內建瀏覽器驗證 (Verify in WebView)"**. Returning from WebView automatically refreshes the failed request.
 - **Offline / Vault Mode:** Archived posts load deterministically from L3 Vault (`filesDir`) with an explicit "離線封存 (Offline)" chip and zero network dependency.
+
+## 4. Cache and prefetch settings
+
+This section defines future settings. Kura 0.1.1 uses a fixed image cache and has no settings screen. An app-specific privacy lock is outside the product scope.
+
+### Image disk cache
+
+Offer 256 MiB, 512 MiB (default), and 1 GiB. Existing installations without a saved preference use 512 MiB. Persist the selection across restarts. The limit covers the shared Coil image disk cache used by HTTP and browser-fetched images. Vault originals, exports, and the separate post metadata cache are outside this limit.
+
+When the user lowers the cap, start trimming least-recently-used cached images in the background as soon as they apply the change. Keep the interface responsive and converge on the selected limit after active writes finish. If interrupted, resume enforcement at next startup. Increasing the limit permits future cache growth.
+
+### Background prefetch
+
+Offer Any network (default, preserving current behavior), Unmetered only, and Off. Unmetered means Android reports an active unmetered connection, including unmetered Ethernet; metered Wi-Fi does not qualify. Apply the preference to speculative feed covers, post details, and upcoming reader images, including requests that would use a browser. A stricter preference or a network change cancels outstanding speculative work that no longer qualifies. Recheck eligibility when scheduling subsequent work.
+
+Opening a post, displaying its visible images, tapping retry, and explicitly saving a post to the Vault still work on any available connection. Offline Vault reading uses local files in every mode. After a setting changes, preserve the current post and reading position.
+
+### Acceptance scenarios for implementation
+
+- With a full 512 MiB cache and a saved offline archive, choose 256 MiB and restart during trimming. Cache eviction resumes and the archive still opens offline.
+- With Unmetered only selected, move from unmetered Wi-Fi to metered Wi-Fi while prefetching. Speculative requests stop. Tapping the next image still loads it.
+- With Off selected, navigate the feed and open a post. Visible content loads on demand and scrolling starts no speculative fetches. Restart and verify that the preference persists.
