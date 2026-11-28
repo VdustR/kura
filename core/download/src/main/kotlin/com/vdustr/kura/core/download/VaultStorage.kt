@@ -4,7 +4,10 @@ import android.content.Context
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.prefetch.VaultMediaLocator
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Manages app-private L3 Offline Vault storage under `filesDir/vault/<siteId>/<postId>/`
@@ -29,12 +32,12 @@ class VaultStorage(private val vaultRootDir: File) : VaultMediaLocator {
     override fun findLocalMediaFile(siteId: SiteId, postId: String, mediaId: String): File? {
         val dir = postDir(siteId, postId)
         if (!dir.exists() || !dir.isDirectory) return null
-        val prefix = "${sanitizeSegment(mediaId)}."
+        val safeId = sanitizeSegment(mediaId)
         return dir.listFiles()?.firstOrNull { file ->
             file.isFile &&
                 !file.name.endsWith(".tmp") &&
                 file.length() > 0L &&
-                (file.name.startsWith(prefix) || file.name == sanitizeSegment(mediaId))
+                (file.nameWithoutExtension == safeId || file.name == safeId)
         }
     }
 
@@ -52,18 +55,20 @@ class VaultStorage(private val vaultRootDir: File) : VaultMediaLocator {
             dir.mkdirs()
         }
         val safeExt = extension.trimStart('.').lowercase().ifEmpty { "jpg" }
+        require(safeExt.all { it in 'a'..'z' || it in '0'..'9' })
         val baseName = "${sanitizeSegment(mediaId)}.$safeExt"
-        val tmpFile = File(dir, "$baseName.tmp")
         val targetFile = File(dir, baseName)
-
-        tmpFile.outputStream().use { out ->
-            input.copyTo(out)
-        }
-        if (targetFile.exists()) {
-            targetFile.delete()
-        }
-        if (!tmpFile.renameTo(targetFile)) {
-            tmpFile.copyTo(targetFile, overwrite = true)
+        val tmpFile = File.createTempFile("media-", ".tmp", dir)
+        try {
+            val bytesWritten = tmpFile.outputStream().use { input.copyTo(it) }
+            if (bytesWritten == 0L) throw IOException("Downloaded media is empty")
+            Files.move(
+                tmpFile.toPath(),
+                targetFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
             tmpFile.delete()
         }
         return targetFile
@@ -74,7 +79,6 @@ class VaultStorage(private val vaultRootDir: File) : VaultMediaLocator {
         if (!dir.exists() || !dir.isDirectory) return emptyList()
         return dir.listFiles()
             ?.filter { it.isFile && !it.name.endsWith(".tmp") && it.length() > 0L }
-            ?.sortedBy { it.name }
             .orEmpty()
     }
 
@@ -83,5 +87,7 @@ class VaultStorage(private val vaultRootDir: File) : VaultMediaLocator {
         return if (dir.exists()) dir.deleteRecursively() else true
     }
 
-    private fun sanitizeSegment(raw: String): String = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    private fun sanitizeSegment(raw: String): String = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").also {
+        require(it.isNotEmpty() && it != "." && it != "..") { "Invalid vault identifier" }
+    }
 }
