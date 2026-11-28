@@ -79,3 +79,8 @@ This document records verified external-system observations for Kura v1 target s
 - **Probed:** `https://www.4khd.com/` and sample multi-page post (`HTTP 200`, no Cloudflare).
 - **List HTML:** `li.hentry` / `article` cards with `figure.wp-block-post-featured-image a[href]` (`/content/...html`) and cover `img[src]` (`i0.wp.com/pic.4khd.com/...`), pagination via `/page/{n}`.
 - **Detail HTML:** Content images on `i0.wp.com/pic.4khd.com` (`HTTP 200` with no Referer required), multi-page albums via `/content/...html/2`, `/3`, etc.
+
+## 10. MissKon (`misskon.com`)
+- **Probed:** `https://misskon.com/` and sample multi-page album (`HTTP 200`, no Cloudflare).
+- **List HTML:** `article.item-list` / `article` cards with `h2.post-box-title a[href]` (titles include `(N photos)` hint) and `div.post-thumbnail img` (uses inline SVG `src` placeholder, so `data-src` / `data-lazy-src` must take priority), pagination via `/page/{n}/`.
+- **Detail HTML:** `div.entry img` (`data-src` on `kul.misskon.com`, `HTTP 200` WebP with no Referer required), multi-page albums via `a.post-page-numbers[href]` (`/2/`, `/3/`, etc.).
