@@ -96,8 +96,7 @@ object PttBeautyParser {
             .trim()
 
         return PostDetail(
-            summary = summary.copy(
-                coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+            summary = summary.withFallbackCover(mediaItems.firstOrNull()).copy(
                 imageCountHint = mediaItems.size,
             ),
             bodyText = bodyText,

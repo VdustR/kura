@@ -163,7 +163,7 @@ class FeedViewModel(
             val currentState = _uiState.value
             val currentPostsById = currentState.posts.associateBy { it.id }
             val candidates = windowIds.mapNotNull { currentPostsById[it] }.filter { post ->
-                (prefetchAllowed || post.coverUrl == null || post.imageCountHint == null) &&
+                post.coverUrl.isNullOrBlank() &&
                     post.id !in currentState.enrichedIds &&
                     post.id !in currentState.enrichingIds &&
                     !enrichmentJobs.containsKey(post.id)
@@ -186,15 +186,11 @@ class FeedViewModel(
                             is SourceResult.Success -> {
                                 val detail = result.data
                                 val firstMedia = detail.mediaItems.firstOrNull()
-                                val coverUrl = firstMedia?.url
                                 val count = maxOf(detail.summary.imageCountHint ?: 0, detail.mediaItems.size)
                                 _uiState.update { current ->
                                     val updatedPosts = current.posts.map { item ->
                                         if (item.id == post.id) {
-                                            item.copy(
-                                                coverUrl = coverUrl ?: item.coverUrl,
-                                                coverFetchViaBrowser = firstMedia?.fetchViaBrowser
-                                                    ?: item.coverFetchViaBrowser,
+                                            item.withFallbackCover(firstMedia).copy(
                                                 imageCountHint = count,
                                             )
                                         } else {

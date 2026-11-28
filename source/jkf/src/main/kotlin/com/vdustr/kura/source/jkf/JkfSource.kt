@@ -84,8 +84,9 @@ class JkfSource(
                             title = dto.title,
                             author = dto.creatorName.ifBlank { "-" },
                             url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
-                            coverUrl = null,
-                            coverFetchViaBrowser = true,
+                            coverUrl = dto.cover?.takeIf {
+                                it > 0 && dto.coverType == 1
+                            }?.let { "${baseUrl.trimEnd('/')}/attachment/$it" },
                             imageCountHint = dto.imageCount,
                             publishedAtLabel = dto.publishDate?.take(10),
                         )
@@ -151,8 +152,7 @@ class JkfSource(
                     } else {
                         SourceResult.Success(
                             PostDetail(
-                                summary = summary.copy(
-                                    coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                                summary = summary.withFallbackCover(mediaItems.firstOrNull()).copy(
                                     imageCountHint = summary.imageCountHint ?: mediaItems.size,
                                 ),
                                 bodyText = page.text,
@@ -232,8 +232,7 @@ class JkfSource(
                     val cleanText = Jsoup.parse(article.content).text().trim()
                     SourceResult.Success(
                         PostDetail(
-                            summary = summary.copy(
-                                coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+                            summary = summary.withFallbackCover(mediaItems.firstOrNull()).copy(
                                 imageCountHint = article.imageCount ?: mediaItems.size,
                             ),
                             bodyText = cleanText,

@@ -124,3 +124,17 @@ The former board route /category/all renders the site's not-found heading with
 16 unrelated album suggestions even in a signed-in session. The root page
 has distinct featured and latest sections with 24 unique album links.
 It showed no next-page link.
+
+### Feed covers (2026-11-28)
+
+Both JKF list endpoints returned ten records with positive numeric `cover`
+values and `coverType: 1`. The first published cover on each board returned
+HTTP 200 at /attachment/{cover} (WebP on 234, JPEG on 1140) without a
+Referer. Use this field independently of gridImageId and article media order.
+PTT's board entries provide text and article links. Its reader can supply a
+first image when a listing has none. Dcard's existing media adapter models
+both thumbnail and original URLs; live Dcard verification remains gated.
+
+Everia, Buondua, CosplayTele, 4KHD, MissKon, EliteBabes and PornPics use the
+card or JSON fields documented above. V2PH home links wrap card images.
+Keep each source's URL and transport when a listing already supplied a cover.

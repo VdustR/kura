@@ -65,6 +65,30 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `a board cover renders without fetching the article even when its count is unknown`() = runTest {
+        val post =
+            PostSummary(
+                "a",
+                SiteId.V2PH,
+                "all",
+                "Album",
+                "",
+                "https://example.org/a",
+                coverUrl = "https://example.org/cover.jpg",
+                coverFetchViaBrowser = true,
+            )
+        val source = FakeFeedSiteSource(mapOf(null to SourceResult.Success(PostPage(listOf(post)))))
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+        for (allowed in listOf(false, true)) {
+            vm.onVisiblePostsChanged(listOf(post.id), prefetchAllowed = allowed)
+            advanceUntilIdle()
+            assertTrue(source.detailCalls.isEmpty())
+            assertEquals(post, vm.uiState.value.posts.single())
+        }
+    }
+
+    @Test
     fun `off enriches only visible posts and resumes the window when allowed`() = runTest {
         val posts = (1..4).map {
             PostSummary(it.toString(), SiteId.PTT_BEAUTY, "Beauty", "Post", "a", "https://example.org/$it")

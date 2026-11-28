@@ -37,7 +37,8 @@ internal object DcardSexParser {
             dtos
                 .filter { dto -> dto.mediaMeta.any { it.url.isNotBlank() } }
                 .map { dto ->
-                    val firstImage = dto.mediaMeta.firstOrNull { it.url.isNotBlank() }?.url
+                    val firstImage = dto.mediaMeta.first { it.url.isNotBlank() }
+                    val thumbnail = firstImage.thumbnail?.takeIf { it.startsWith("https://") }
                     PostSummary(
                         id = dto.id.toString(),
                         siteId = SiteId.DCARD_SEX,
@@ -45,7 +46,7 @@ internal object DcardSexParser {
                         title = dto.title,
                         author = "匿名",
                         url = "${baseUrl.trimEnd('/')}/f/$boardKey/p/${dto.id}",
-                        coverUrl = firstImage,
+                        coverUrl = thumbnail ?: firstImage.url,
                         coverFetchViaBrowser = true,
                         imageCountHint = dto.mediaMeta.count { it.url.isNotBlank() }.takeIf { it > 0 },
                         publishedAtLabel = dto.createdAt?.take(10),
@@ -76,8 +77,7 @@ internal object DcardSexParser {
         }
 
         return PostDetail(
-            summary = summary.copy(
-                coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
+            summary = summary.withFallbackCover(mediaItems.firstOrNull()).copy(
                 imageCountHint = mediaItems.size,
             ),
             bodyText = dto.content.trim(),

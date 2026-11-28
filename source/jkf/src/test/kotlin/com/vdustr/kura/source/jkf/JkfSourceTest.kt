@@ -53,6 +53,8 @@ class JkfSourceTest {
                         "id": 799508782611835,
                         "boardId": 1140,
                         "title": "Sample Beauty Set",
+                        "cover": 14567890321,
+                        "coverType": 1,
                         "imageCount": 30,
                         "creatorName": "BandJames",
                         "publishDate": "2026-11-26T16:33:38+00:00"
@@ -69,6 +71,7 @@ class JkfSourceTest {
         val page = (result as SourceResult.Success).data
         assertEquals(1, page.items.size)
         assertEquals("799508782611835", page.items[0].id)
+        assertEquals(server.url("/attachment/14567890321").toString(), page.items[0].coverUrl)
         assertEquals(30, page.items[0].imageCountHint)
         assertEquals("2026-11-26", page.items[0].publishedAtLabel)
     }
