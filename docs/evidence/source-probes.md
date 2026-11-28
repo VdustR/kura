@@ -65,3 +65,7 @@ This document records verified external-system observations for Kura v1 target s
 - **Probed:** `https://buondua.com/` and sample multi-page album (`HTTP 200`, no Cloudflare).
 - **List HTML:** `div.items-row[data-id]`, `div.page-header h2 a.item-link`, `div.item-thumb img[src]`; pagination via `/?start={offset}` (step 20).
 - **Detail HTML:** `img[src]` on `i2.buondua.com` (direct `HTTP 200`, no Referer required; query-signed `.jpeg` URLs), multi-page album links via `?page={n}`.
+
+## 7. v2ph (`v2ph.com`)
+- **Probed:** `https://www.v2ph.com/` and `https://www.v2ph.com/category/all` (`HTTP 403`, `server=cloudflare`, `cf-mitigated=challenge`).
+- **Strategy:** Routes both list and album detail through `BrowserPageFetcher` (`AndroidWebViewBrowserFetcher`). Surfaces `FetchFailure.VerificationRequired` when Cloudflare challenge is detected so the user can clear it in Kura's built-in `WebView` (`CookieManager`-backed), and marks extracted album photos `fetchViaBrowser = true` so images load through `WebViewCoilFetcherFactory` in the same browser session.
