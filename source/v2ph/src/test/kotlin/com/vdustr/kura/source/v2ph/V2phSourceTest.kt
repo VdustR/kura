@@ -18,11 +18,14 @@ class V2phSourceTest {
     fun `fetchBoardPosts surfaces VerificationRequired on Cloudflare challenge`() = runTest {
         val fakeFetcher =
             object : BrowserPageFetcher {
-                override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
-                    BrowserPageResult.VerificationRequired(
-                        url = url,
-                        reason = "Cloudflare",
-                    )
+                override suspend fun extractRenderedPage(
+                    url: String,
+                    maxWaitMs: Long,
+                    jkfImageCount: Int?,
+                ): BrowserPageResult = BrowserPageResult.VerificationRequired(
+                    url = url,
+                    reason = "Cloudflare",
+                )
             }
         val source = V2phSource(fakeFetcher, DefaultMediaResolver())
         val result = source.fetchBoardPosts("all")
@@ -34,36 +37,39 @@ class V2phSourceTest {
     fun `fetchBoardPosts parses album links and fetchPostDetail marks media fetchViaBrowser`() = runTest {
         val fakeFetcher =
             object : BrowserPageFetcher {
-                override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
-                    if (url.contains("/category/all")) {
-                        BrowserPageResult.Success(
-                            finalUrl = url,
-                            text = "",
-                            imageUrls = emptyList(),
-                            links =
-                            listOf(
-                                BrowserLink(
-                                    url = "https://www.v2ph.com/album/abc123.html",
-                                    text = "Sample V2PH Album",
-                                    imageUrl = "https://cdn.v2ph.com/cover.jpg",
-                                ),
-                                BrowserLink(
-                                    url = "https://www.v2ph.com/category/all?page=2",
-                                    text = "2",
-                                ),
+                override suspend fun extractRenderedPage(
+                    url: String,
+                    maxWaitMs: Long,
+                    jkfImageCount: Int?,
+                ): BrowserPageResult = if (url.contains("/category/all")) {
+                    BrowserPageResult.Success(
+                        finalUrl = url,
+                        text = "",
+                        imageUrls = emptyList(),
+                        links =
+                        listOf(
+                            BrowserLink(
+                                url = "https://www.v2ph.com/album/abc123.html",
+                                text = "Sample V2PH Album",
+                                imageUrl = "https://cdn.v2ph.com/cover.jpg",
                             ),
-                        )
-                    } else {
-                        BrowserPageResult.Success(
-                            finalUrl = url,
-                            text = "Album body",
-                            imageUrls =
-                            listOf(
-                                "https://cdn.v2ph.com/001.jpg",
-                                "https://cdn.v2ph.com/002.jpg",
+                            BrowserLink(
+                                url = "https://www.v2ph.com/category/all?page=2",
+                                text = "2",
                             ),
-                        )
-                    }
+                        ),
+                    )
+                } else {
+                    BrowserPageResult.Success(
+                        finalUrl = url,
+                        text = "Album body",
+                        imageUrls =
+                        listOf(
+                            "https://cdn.v2ph.com/001.jpg",
+                            "https://cdn.v2ph.com/002.jpg",
+                        ),
+                    )
+                }
             }
 
         val source = V2phSource(fakeFetcher, DefaultMediaResolver())

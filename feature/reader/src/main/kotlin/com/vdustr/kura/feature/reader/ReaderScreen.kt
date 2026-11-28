@@ -180,97 +180,122 @@ fun ReaderScreen(
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "返回",
-                                )
-                            }
-                        },
-                        title = {
-                            Column {
-                                Text(
-                                    text = uiState.summary.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (mediaItems.isNotEmpty()) {
-                                    val offlinePrefix = if (isOfflineVault) "離線封存 · " else ""
+                    Column {
+                        TopAppBar(
+                            navigationIcon = {
+                                IconButton(onClick = onBack) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "返回",
+                                    )
+                                }
+                            },
+                            title = {
+                                Column {
                                     Text(
-                                        text = "$offlinePrefix${mediaItems.size} 張圖片",
-                                        style = MaterialTheme.typography.labelSmall.merge(
-                                            TextStyle(fontFeatureSettings = "tnum"),
-                                        ),
-                                        color = if (isOfflineVault) {
-                                            MaterialTheme.colorScheme.primary
+                                        text = uiState.summary.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (mediaItems.isNotEmpty()) {
+                                        val offlinePrefix = if (isOfflineVault) "離線封存 · " else ""
+                                        Text(
+                                            text = "$offlinePrefix${mediaItems.size} 張圖片",
+                                            style = MaterialTheme.typography.labelSmall.merge(
+                                                TextStyle(fontFeatureSettings = "tnum"),
+                                            ),
+                                            color = if (isOfflineVault) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
+                                val currentDetail = uiState.detail
+                                if (!isOfflineVault &&
+                                    currentDetail != null &&
+                                    onArchivePost != null &&
+                                    mediaItems.isNotEmpty()
+                                ) {
+                                    IconButton(onClick = { onArchivePost(currentDetail) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Download,
+                                            contentDescription = "封存下載",
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { viewModel.toggleGalleryMode() }) {
+                                    Icon(
+                                        imageVector = if (uiState.galleryMode == GalleryMode.WATERFALL) {
+                                            Icons.Default.GridView
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            Icons.Default.ViewAgenda
+                                        },
+                                        contentDescription = if (uiState.galleryMode == GalleryMode.WATERFALL) {
+                                            "切換為網格"
+                                        } else {
+                                            "切換為瀑布流"
                                         },
                                     )
                                 }
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
-                            val currentDetail = uiState.detail
-                            if (!isOfflineVault &&
-                                currentDetail != null &&
-                                onArchivePost != null &&
-                                mediaItems.isNotEmpty()
-                            ) {
-                                IconButton(onClick = { onArchivePost(currentDetail) }) {
+                                IconButton(
+                                    onClick = {
+                                        copyUrlToClipboard(context, uiState.summary.url)
+                                    },
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = "封存下載",
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "複製原始網址",
                                     )
                                 }
-                            }
-                            IconButton(onClick = { viewModel.toggleGalleryMode() }) {
-                                Icon(
-                                    imageVector = if (uiState.galleryMode == GalleryMode.WATERFALL) {
-                                        Icons.Default.GridView
-                                    } else {
-                                        Icons.Default.ViewAgenda
+                                IconButton(
+                                    onClick = {
+                                        onOpenInWebView(
+                                            uiState.summary.url,
+                                            uiState.summary.siteId.displayName,
+                                            "瀏覽原文章頁面",
+                                        )
                                     },
-                                    contentDescription = if (uiState.galleryMode == GalleryMode.WATERFALL) {
-                                        "切換為網格"
-                                    } else {
-                                        "切換為瀑布流"
-                                    },
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    copyUrlToClipboard(context, uiState.summary.url)
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "複製原始網址",
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    onOpenInWebView(
-                                        uiState.summary.url,
-                                        uiState.summary.siteId.displayName,
-                                        "瀏覽原文章頁面",
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.OpenInBrowser,
+                                        contentDescription = "在內建瀏覽器開啟",
                                     )
-                                },
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                            ),
+                        )
+                        val expected = uiState.detail?.summary?.imageCountHint ?: 0
+                        if (!isOfflineVault &&
+                            uiState.detail != null &&
+                            expected > mediaItems.size &&
+                            uiState.summary.siteId in setOf(SiteId.JKF_CLASSIC_BEAUTY, SiteId.JKF_COOL_PHOTO)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.OpenInBrowser,
-                                    contentDescription = "在內建瀏覽器開啟",
+                                Text(
+                                    "這一頁有 ${mediaItems.size} 張，列表標示 $expected 張",
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
+                                androidx.compose.material3.TextButton(
+                                    onClick = viewModel::loadDetail,
+                                    enabled = !uiState.isLoading,
+                                ) {
+                                    Text(if (uiState.isLoading) "載入中" else "重新讀取")
+                                }
                             }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    )
+                        }
+                    }
                 },
             ) { innerPadding ->
                 Box(

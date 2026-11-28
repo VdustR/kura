@@ -47,7 +47,7 @@ class CachingSiteSource(
         val key = "${summary.siteId.name}:${summary.boardKey}:${summary.id}"
         var owner = false
         val deferred: CompletableDeferred<SourceResult<PostDetail>> = mutex.withLock {
-            detailCache[key]?.let { cached ->
+            detailCache[key]?.takeIf { delegate.canReuseDetail(summary, it) }?.let { cached ->
                 return SourceResult.Success(cached)
             }
             inFlight[key] ?: CompletableDeferred<SourceResult<PostDetail>>().also {
@@ -68,7 +68,7 @@ class CachingSiteSource(
 
         return try {
             val diskCached = runCatching { diskStore?.read(key) }.getOrNull()
-            if (diskCached != null) {
+            if (diskCached != null && delegate.canReuseDetail(summary, diskCached)) {
                 mutex.withLock {
                     detailCache[key] = diskCached
                     inFlight.remove(key)
@@ -79,12 +79,13 @@ class CachingSiteSource(
             }
 
             val result = delegate.fetchPostDetail(summary)
-            if (result is SourceResult.Success) {
-                runCatching { diskStore?.write(key, result.data) }
+            val reusable = (result as? SourceResult.Success)?.data?.takeIf { delegate.canReuseDetail(summary, it) }
+            if (reusable != null) {
+                runCatching { diskStore?.write(key, reusable) }
             }
             mutex.withLock {
-                if (result is SourceResult.Success) {
-                    detailCache[key] = result.data
+                if (reusable != null) {
+                    detailCache[key] = reusable
                 }
                 inFlight.remove(key)
             }

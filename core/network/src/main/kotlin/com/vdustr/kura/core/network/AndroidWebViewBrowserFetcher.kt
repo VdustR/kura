@@ -43,7 +43,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
-    override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
+    override suspend fun extractRenderedPage(url: String, maxWaitMs: Long, jkfImageCount: Int?): BrowserPageResult =
         withContext(Dispatchers.Main) {
             if (!hasSystemWebView()) return@withContext BrowserPageResult.Unavailable
             android.util.Log.d("KuraBrowserFetcher", "Starting page extraction (maxWaitMs=$maxWaitMs)")
@@ -69,12 +69,13 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                         if (!pollingStarted.compareAndSet(false, true)) return
                         pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
                             if (initialDelayMs > 0L) delay(initialDelayMs)
+                            val gallery = jkfImageCount?.let(::GalleryProgress)
                             var lastCount = -1
                             var settledRounds = 0
                             val deadline = System.currentTimeMillis() + maxWaitMs
 
                             while (!finished.get() && System.currentTimeMillis() < deadline) {
-                                val snapshotJson = evaluateDomSnapshot(webView)
+                                val snapshotJson = evaluateDomSnapshot(webView, gallery != null)
                                 if (snapshotJson != null) {
                                     val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
                                     if (parsed != null) {
@@ -103,31 +104,33 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                             return@launch
                                         }
                                         val imagesArray = parsed.optJSONArray("images")
-                                        val count = imagesArray?.length() ?: 0
+                                        val images = buildList {
+                                            for (i in 0 until (imagesArray?.length() ?: 0)) {
+                                                imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
+                                            }
+                                        }
+                                        val count = images.size
                                         if (count > 0 && count == lastCount) {
                                             settledRounds++
                                         } else {
                                             settledRounds = 0
                                         }
                                         lastCount = count
-                                        if (count == 0 || settledRounds == 0) {
+                                        val ready = gallery?.observe(images) ?: (count > 0 && settledRounds >= 1)
+                                        if (gallery == null && !ready) {
                                             webView.evaluateJavascript("window.scrollBy(0, 800);", null)
                                         }
-                                        if (count > 0 && settledRounds >= 1) {
-                                            val images = buildList {
-                                                for (i in 0 until count) {
-                                                    imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
-                                                }
-                                            }
+                                        if (ready) {
+                                            val collected = gallery?.urls ?: images
                                             android.util.Log.d(
                                                 "KuraBrowserFetcher",
-                                                "Extracted ${images.size} images",
+                                                "Extracted ${collected.size} images",
                                             )
                                             completeOnce(
                                                 BrowserPageResult.Success(
                                                     finalUrl = currentHref.ifBlank { url },
                                                     text = parsed.optString("text", ""),
-                                                    imageUrls = images,
+                                                    imageUrls = collected,
                                                     links = parseLinks(parsed),
                                                 ),
                                             )
@@ -139,8 +142,14 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                             }
                             if (finished.get()) return@launch
                             // Final snapshot after deadline
-                            val finalJson = evaluateDomSnapshot(webView)
+                            val finalJson = evaluateDomSnapshot(webView, gallery != null)
                             val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                            if (finalParsed?.optBoolean("isChallenge") == true ||
+                                finalParsed?.optBoolean("requiresLogin") == true
+                            ) {
+                                completeOnce(BrowserPageResult.VerificationRequired(url, "請先在內建瀏覽器完成網站驗證"))
+                                return@launch
+                            }
                             val finalImagesArray = finalParsed?.optJSONArray("images")
                             val finalImages = buildList {
                                 val len = finalImagesArray?.length() ?: 0
@@ -156,7 +165,10 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                 BrowserPageResult.Success(
                                     finalUrl = finalParsed?.optString("url", url) ?: url,
                                     text = finalParsed?.optString("text", "").orEmpty(),
-                                    imageUrls = finalImages,
+                                    imageUrls = gallery?.run {
+                                        observe(finalImages)
+                                        urls
+                                    } ?: finalImages,
                                     links = parseLinks(finalParsed),
                                 ),
                             )
@@ -365,8 +377,18 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
         layout(0, 0, 1080, 2400)
     }
 
-    private suspend fun evaluateDomSnapshot(webView: WebView): String? = suspendCancellableCoroutine { cont ->
-        val js = """
+    private val galleryScript by lazy {
+        context.resources.openRawResource(com.vdustr.kura.core.network.R.raw.jkf_gallery).bufferedReader().use {
+            it.readText()
+        }
+    }
+
+    private suspend fun evaluateDomSnapshot(webView: WebView, countedGallery: Boolean): String? =
+        suspendCancellableCoroutine { cont ->
+            val js = if (countedGallery) {
+                galleryScript
+            } else {
+                """
                 (function() {
                   const title = document.title || '';
                   const bodyText = document.body ? (document.body.innerText || '') : '';
@@ -458,16 +480,17 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     links: links.slice(0, 120)
                   });
                 })();
-        """.trimIndent()
-        webView.evaluateJavascript(js) { raw ->
-            val unquoted = if (raw != null && raw != "null") {
-                runCatching { JSONArray("[$raw]").getString(0) }.getOrNull()
-            } else {
-                null
+                """.trimIndent()
             }
-            if (cont.isActive) cont.resume(unquoted)
+            webView.evaluateJavascript(js) { raw ->
+                val unquoted = if (raw != null && raw != "null") {
+                    runCatching { JSONArray("[$raw]").getString(0) }.getOrNull()
+                } else {
+                    null
+                }
+                if (cont.isActive) cont.resume(unquoted)
+            }
         }
-    }
 
     private fun parseLinks(parsed: JSONObject?): List<BrowserLink> {
         val arr = parsed?.optJSONArray("links") ?: return emptyList()

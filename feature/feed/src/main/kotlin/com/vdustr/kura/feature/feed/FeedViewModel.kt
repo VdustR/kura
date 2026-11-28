@@ -187,7 +187,7 @@ class FeedViewModel(
                                 val detail = result.data
                                 val firstMedia = detail.mediaItems.firstOrNull()
                                 val coverUrl = firstMedia?.url
-                                val count = detail.mediaItems.size
+                                val count = maxOf(detail.summary.imageCountHint ?: 0, detail.mediaItems.size)
                                 _uiState.update { current ->
                                     val updatedPosts = current.posts.map { item ->
                                         if (item.id == post.id) {

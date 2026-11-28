@@ -22,7 +22,11 @@ sealed interface BrowserPageResult {
  * sharing `CookieManager`, `localStorage`, and browser TLS fingerprints.
  */
 interface BrowserPageFetcher {
-    suspend fun extractRenderedPage(url: String, maxWaitMs: Long = 10_000L): BrowserPageResult
+    suspend fun extractRenderedPage(
+        url: String,
+        maxWaitMs: Long = 10_000L,
+        jkfImageCount: Int? = null,
+    ): BrowserPageResult
 }
 
 sealed interface BrowserImageResult {
