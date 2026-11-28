@@ -913,6 +913,11 @@ private fun ReaderFailureView(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when (failure) {
+                FetchFailure.WebViewUnavailable -> {
+                    Text(FetchFailure.WebViewUnavailable.MESSAGE)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRetry) { Text("重試") }
+                }
                 is FetchFailure.VerificationRequired -> {
                     Text(
                         text = failure.reason,

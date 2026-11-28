@@ -109,6 +109,7 @@ class JkfSource(
 
         if (browserPageFetcher != null) {
             return when (val page = browserPageFetcher.extractRenderedPage(webUrl)) {
+                BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
                 is BrowserPageResult.VerificationRequired -> SourceResult.Failure(
                     FetchFailure.VerificationRequired(
                         siteId = siteId,

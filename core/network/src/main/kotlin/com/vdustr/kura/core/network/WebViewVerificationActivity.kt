@@ -9,6 +9,7 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.vdustr.kura.core.model.FetchFailure
 
 data class WebViewVerificationRequest(val url: String, val siteName: String, val reason: String)
 
@@ -84,6 +86,12 @@ class WebViewVerificationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!hasSystemWebView()) {
+            Toast.makeText(this, FetchFailure.WebViewUnavailable.MESSAGE, Toast.LENGTH_LONG).show()
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -117,7 +125,7 @@ class WebViewVerificationActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        CookieManager.getInstance().flush()
+        if (webViewRef != null) CookieManager.getInstance().flush()
         super.onPause()
     }
 

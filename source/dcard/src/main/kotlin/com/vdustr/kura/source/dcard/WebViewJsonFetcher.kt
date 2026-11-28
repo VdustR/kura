@@ -10,6 +10,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.vdustr.kura.core.network.KuraHttpClientFactory
+import com.vdustr.kura.core.network.hasSystemWebView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -19,6 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 sealed interface WebViewFetchResult {
+    data object Unavailable : WebViewFetchResult
+
     data class Success(val body: String) : WebViewFetchResult
     data class VerificationRequired(val statusCode: Int, val reason: String) : WebViewFetchResult
     data class HttpError(val statusCode: Int, val message: String) : WebViewFetchResult
@@ -39,6 +42,7 @@ class AndroidWebViewJsonFetcher(private val context: Context) : WebViewJsonFetch
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
         return withContext(Dispatchers.Main) {
+            if (!hasSystemWebView()) return@withContext WebViewFetchResult.Unavailable
             val result = withTimeoutOrNull(18_000L) {
                 suspendCancellableCoroutine { cont ->
                     val webView = WebView(context.applicationContext)

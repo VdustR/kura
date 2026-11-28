@@ -42,6 +42,7 @@ class V2phSource(
             }
 
         return when (val page = browserPageFetcher.extractRenderedPage(url)) {
+            BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
             is BrowserPageResult.VerificationRequired ->
                 SourceResult.Failure(
                     FetchFailure.VerificationRequired(
@@ -79,6 +80,7 @@ class V2phSource(
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> =
         when (val page = browserPageFetcher.extractRenderedPage(summary.url)) {
+            BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
             is BrowserPageResult.VerificationRequired ->
                 SourceResult.Failure(
                     FetchFailure.VerificationRequired(

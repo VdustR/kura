@@ -73,6 +73,15 @@ class DcardSexSourceTest {
     }
 
     @Test
+    fun `a missing WebView provider is reported separately from verification`() = runTest {
+        val fetcher = object : WebViewJsonFetcher {
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String) = WebViewFetchResult.Unavailable
+        }
+        val source = DcardSexSource(fetcher, DefaultMediaResolver())
+        assertEquals(SourceResult.Failure(FetchFailure.WebViewUnavailable), source.fetchBoardPosts("sex"))
+    }
+
+    @Test
     fun `fetchBoardPosts maps Cloudflare 403 to VerificationRequired`() = runTest {
         val fetcher = object : WebViewJsonFetcher {
             override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =

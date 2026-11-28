@@ -12,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.source.api.BrowserImageFetcher
 import com.vdustr.kura.source.api.BrowserImageResult
 import com.vdustr.kura.source.api.BrowserLink
@@ -44,6 +45,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
     @SuppressLint("SetJavaScriptEnabled")
     override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
         withContext(Dispatchers.Main) {
+            if (!hasSystemWebView()) return@withContext BrowserPageResult.Unavailable
             android.util.Log.d("KuraBrowserFetcher", "Starting page extraction (maxWaitMs=$maxWaitMs)")
             val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
                 suspendCancellableCoroutine { cont ->
@@ -221,6 +223,11 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
     override suspend fun fetchImageBytes(url: String, refererUrl: String?): BrowserImageResult =
         imageSemaphore.withPermit {
             withContext(Dispatchers.Main) {
+                if (!hasSystemWebView()) {
+                    return@withContext BrowserImageResult.Error(
+                        FetchFailure.WebViewUnavailable.MESSAGE,
+                    )
+                }
                 val result = withTimeoutOrNull(18_000L) {
                     suspendCancellableCoroutine { cont ->
                         val webView = createConfiguredWebView()

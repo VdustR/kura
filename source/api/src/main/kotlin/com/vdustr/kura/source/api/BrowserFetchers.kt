@@ -3,6 +3,8 @@ package com.vdustr.kura.source.api
 data class BrowserLink(val url: String, val text: String = "", val imageUrl: String? = null)
 
 sealed interface BrowserPageResult {
+    data object Unavailable : BrowserPageResult
+
     data class Success(
         val finalUrl: String,
         val text: String,
