@@ -44,7 +44,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
     @SuppressLint("SetJavaScriptEnabled")
     override suspend fun extractRenderedPage(url: String, maxWaitMs: Long): BrowserPageResult =
         withContext(Dispatchers.Main) {
-            android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage start: $url (maxWaitMs=$maxWaitMs)")
+            android.util.Log.d("KuraBrowserFetcher", "Starting page extraction (maxWaitMs=$maxWaitMs)")
             val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
                 suspendCancellableCoroutine { cont ->
                     val webView = createConfiguredWebView()
@@ -86,7 +86,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                         if (isChallenge || requiresLogin) {
                                             android.util.Log.d(
                                                 "KuraBrowserFetcher",
-                                                "VerificationRequired for $url: isChallenge=$isChallenge requiresLogin=$requiresLogin",
+                                                "Verification required: isChallenge=$isChallenge requiresLogin=$requiresLogin",
                                             )
                                             completeOnce(
                                                 BrowserPageResult.VerificationRequired(
@@ -119,7 +119,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                             }
                                             android.util.Log.d(
                                                 "KuraBrowserFetcher",
-                                                "Extracted ${images.size} images for $url: ${images.take(5)}",
+                                                "Extracted ${images.size} images",
                                             )
                                             completeOnce(
                                                 BrowserPageResult.Success(
@@ -148,9 +148,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                             }
                             android.util.Log.d(
                                 "KuraBrowserFetcher",
-                                "Final snapshot for $url: count=${finalImages.size}, images=${finalImages.take(
-                                    5,
-                                )}, text=${finalParsed?.optString("text", "")?.take(300)}",
+                                "Final snapshot: ${finalImages.size} images",
                             )
                             completeOnce(
                                 BrowserPageResult.Success(
@@ -195,7 +193,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                         }
 
                         override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                            android.util.Log.d("KuraBrowserFetcher", "onPageFinished: $loadedUrl")
+                            android.util.Log.d("KuraBrowserFetcher", "Page finished loading")
                             startPolling(0L)
                         }
                     }
@@ -214,7 +212,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                 }
             }
             if (result == null) {
-                android.util.Log.d("KuraBrowserFetcher", "extractRenderedPage outer timeout for $url")
+                android.util.Log.d("KuraBrowserFetcher", "Page extraction timed out")
             }
             result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
         }

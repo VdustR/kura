@@ -7,6 +7,7 @@ import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,17 @@ private class StubSiteSource(override val siteId: SiteId) : SiteSource {
 }
 
 class SourceRegistryTest {
+    @Test
+    fun `duplicate site registration fails before replacing the first source`() {
+        val builder = SourceRegistry.Builder()
+        val source = StubSiteSource(SiteId.PTT_BEAUTY)
+        builder.register(source, enableCache = false)
+        assertThrows(IllegalArgumentException::class.java) {
+            builder.register(StubSiteSource(SiteId.PTT_BEAUTY))
+        }
+        assertEquals(listOf(source), builder.build().all)
+    }
+
     @Test
     fun `registry preserves order wraps sources with CachingSiteSource and exposes map`() {
         val registry =
