@@ -8,9 +8,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
+import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.WebViewVerificationContract
 import com.vdustr.kura.core.network.WebViewVerificationRequest
 import com.vdustr.kura.feature.feed.FeedScreen
@@ -70,6 +74,9 @@ class MainActivity : ComponentActivity() {
                 )
 
                 var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
+                val feedUiState by feedViewModel.uiState.collectAsState()
+                val feedGridStates = remember { mutableMapOf<SiteId, LazyGridState>() }
+                var pttMinPushCount by remember { mutableIntStateOf(app.pttMinPushCount) }
 
                 val verificationLauncher = rememberLauncherForActivityResult(
                     contract = WebViewVerificationContract(),
@@ -87,6 +94,12 @@ class MainActivity : ComponentActivity() {
                     is AppScreen.Feed -> {
                         FeedScreen(
                             viewModel = feedViewModel,
+                            pttMinPushCount = pttMinPushCount,
+                            onPttMinPushCountChange = { next ->
+                                pttMinPushCount = next
+                                app.pttMinPushCount = next
+                            },
+                            gridState = feedGridStates.getOrPut(feedUiState.selectedSite) { LazyGridState() },
                             onPostClick = { post ->
                                 currentScreen = AppScreen.Reader(summary = post)
                             },

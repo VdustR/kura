@@ -43,6 +43,36 @@ class DcardSexSourceTest {
     }
 
     @Test
+    fun `fetchBoardPosts filters out posts without images while keeping last id cursor`() = runTest {
+        val fetcher =
+            object : WebViewJsonFetcher {
+                override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
+                    WebViewFetchResult.Success(
+                        """
+                        [
+                          {
+                            "id": 1001,
+                            "title": "Has Image",
+                            "mediaMeta": [{ "url": "https://i.imgur.com/a.jpg" }]
+                          },
+                          {
+                            "id": 1002,
+                            "title": "Text Only",
+                            "mediaMeta": []
+                          }
+                        ]
+                        """.trimIndent(),
+                    )
+            }
+        val source = DcardSexSource(fetcher, DefaultMediaResolver())
+        val result = source.fetchBoardPosts("sex")
+        assertTrue(result is SourceResult.Success)
+        val page = (result as SourceResult.Success).data
+        assertEquals(listOf("1001"), page.items.map { it.id })
+        assertEquals("1002", page.nextCursor)
+    }
+
+    @Test
     fun `fetchBoardPosts maps Cloudflare 403 to VerificationRequired`() = runTest {
         val fetcher = object : WebViewJsonFetcher {
             override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =

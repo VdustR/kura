@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -85,9 +86,11 @@ fun FeedScreen(
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenVault: (() -> Unit)? = null,
+    pttMinPushCount: Int = 50,
+    onPttMinPushCountChange: ((Int) -> Unit)? = null,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val gridState = rememberLazyGridState()
 
     val visiblePostIds by remember {
         derivedStateOf {
@@ -170,6 +173,15 @@ fun FeedScreen(
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
+            if (uiState.selectedSite == SiteId.PTT_BEAUTY && onPttMinPushCountChange != null) {
+                PttPushFilterBar(
+                    minPushCount = pttMinPushCount,
+                    onChange = { next ->
+                        onPttMinPushCountChange(next)
+                        viewModel.refresh()
+                    },
+                )
+            }
             HorizontalDivider(color = HairlineDivider, thickness = 1.dp)
 
             val failure = uiState.failure
@@ -271,6 +283,53 @@ private fun SiteFilterRow(selectedSite: SiteId, supportedSites: Set<SiteId>, onS
                     selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun PttPushFilterBar(minPushCount: Int, onChange: (Int) -> Unit) {
+    val presets = listOf(0 to "全部", 10 to "10+", 30 to "30+", 50 to "50+", 100 to "爆")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (minPushCount == 0) "推文: 全部" else "推文 ≥ $minPushCount",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 4.dp),
+        )
+        presets.forEach { (value, label) ->
+            FilterChip(
+                selected = minPushCount == value,
+                onClick = { if (minPushCount != value) onChange(value) },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                ),
+            )
+        }
+        OutlinedButton(
+            onClick = { onChange((minPushCount - 5).coerceAtLeast(0)) },
+            enabled = minPushCount > 0,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.height(32.dp),
+        ) {
+            Text("-5", style = MaterialTheme.typography.labelSmall)
+        }
+        OutlinedButton(
+            onClick = { onChange((minPushCount + 5).coerceAtMost(100)) },
+            enabled = minPushCount < 100,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.height(32.dp),
+        ) {
+            Text("+5", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
