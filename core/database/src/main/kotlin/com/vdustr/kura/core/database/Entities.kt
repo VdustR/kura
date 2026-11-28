@@ -49,6 +49,7 @@ data class DownloadTaskEntity(
     val status: String,
     val createdAtMs: Long,
     val updatedAtMs: Long,
+    val coverFetchViaBrowser: Boolean? = null,
 )
 
 @Entity(
@@ -62,6 +63,7 @@ data class DownloadItemEntity(
     val itemIndex: Int,
     val url: String,
     val refererPolicy: String,
+    val fetchViaBrowser: Boolean? = null,
     val localFileName: String? = null,
     val status: String,
     val errorMessage: String? = null,

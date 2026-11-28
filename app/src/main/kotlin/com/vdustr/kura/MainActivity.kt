@@ -72,6 +72,15 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
                 var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Feed) }
                 val scope = rememberCoroutineScope()
+                val vaultState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                val notificationPermission =
+                    rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                    ) {
+                    }
+                var requestedNotifications by androidx.compose.runtime.saveable.rememberSaveable {
+                    mutableStateOf(false)
+                }
                 var hiddenSites by remember { mutableStateOf(app.hiddenSites) }
                 var orderedSites by remember { mutableStateOf(app.customSiteOrder) }
 
@@ -125,7 +134,12 @@ class MainActivity : ComponentActivity() {
 
                 when (val screen = currentScreen) {
                     is AppScreen.Feed -> {
+                        val archives by remember { app.database.downloadDao().observeActiveTasks() }
+                            .collectAsState(initial = emptyList())
                         FeedScreen(
+                            archiveProgress = remember(archives) {
+                                archives.associate { it.postKey to (it.completedCount to it.totalCount) }
+                            },
                             viewModel = feedViewModel,
                             onOpenArticleLink = { input ->
                                 val post = resolveArticleLink(input, feedUiState.posts, feedUiState.selectedSite)
@@ -185,17 +199,19 @@ class MainActivity : ComponentActivity() {
                                 vaultStorage = app.vaultStorage,
                             ),
                         )
-                        VaultScreen(
-                            viewModel = vaultViewModel,
-                            onBack = { currentScreen = AppScreen.Feed },
-                            onOpenOfflinePost = { offlineDetail ->
-                                currentScreen = AppScreen.Reader(
-                                    summary = offlineDetail.summary,
-                                    offlineDetail = offlineDetail,
-                                    returnToVault = true,
-                                )
-                            },
-                        )
+                        vaultState.SaveableStateProvider("vault") {
+                            VaultScreen(
+                                viewModel = vaultViewModel,
+                                onBack = { currentScreen = AppScreen.Feed },
+                                onOpenOfflinePost = { offlineDetail ->
+                                    currentScreen = AppScreen.Reader(
+                                        summary = offlineDetail.summary,
+                                        offlineDetail = offlineDetail,
+                                        returnToVault = true,
+                                    )
+                                },
+                            )
+                        }
                     }
 
                     is AppScreen.Reader -> {
@@ -224,7 +240,19 @@ class MainActivity : ComponentActivity() {
                         )
                         activeReaderVm = readerViewModel
 
+                        val download by remember(screen.summary.siteId, screen.summary.id) {
+                            app.database.downloadDao().observeTask("${screen.summary.siteId.name}:${screen.summary.id}")
+                        }.collectAsState(initial = null)
                         ReaderScreen(
+                            archiveProgress = download?.let { it.completedCount to it.totalCount },
+                            archiveActive = download?.status in setOf("QUEUED", "DOWNLOADING"),
+                            archiveStatus = when (download?.status) {
+                                "QUEUED" -> "排隊中"
+                                "DOWNLOADING" -> "下載中"
+                                "COMPLETED" -> "已下載"
+                                "PARTIAL_FAILED", "FAILED" -> "下載失敗"
+                                else -> ""
+                            },
                             viewModel = readerViewModel,
                             onOpenSettings = { settingsOpen = true },
                             prefetchAllowed = prefetchAllowed,
@@ -238,6 +266,14 @@ class MainActivity : ComponentActivity() {
                                 app.viewerReverseHorizontal = next
                             },
                             onArchivePost = { detail ->
+                                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                    !requestedNotifications &&
+                                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    requestedNotifications = true
+                                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                }
                                 scope.launch {
                                     app.postDownloadManager.enqueuePostDownload(detail)
                                     Toast.makeText(

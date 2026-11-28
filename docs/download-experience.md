@@ -1,0 +1,16 @@
+# Download experience and review criteria
+
+The reader, download library, and background worker use the same Room task. A completed image advances the count only after the original file has been committed to private storage. Each article retains its first enqueue timestamp through retries.
+
+| Interaction | Acceptance criterion |
+| --- | --- |
+| Archive from a reader | The reader stays open. The archive control disables while pending and the count advances on the page. |
+| Wait for a cover | The card reserves its final dimensions and gently pulses until a cover is ready. An image failure remains distinguishable from a pending request. |
+| Browse downloads | Ongoing and failed tasks appear under Downloads. Completed tasks appear under Downloaded. Both use the feed cover card, count, title and normal reader. Archived originals remain readable offline. |
+| Find an article | Without a query, new starts appear first and progress never moves a card. Source filtering composes with a normalized, ordered-character title search. Tighter matches rank first, with title and key breaking ties. |
+| Export an album | The first tap closes the menu and immediately disables repeat actions for that article. Show files processed and report completion or failure. Another album export skips matching published files already present in the destination. |
+| Leave the app | Press Home during a multi-image download. With notification permission granted, the notification shows the article and saved/total count. Reopening shows the same task. Denying permission leaves in-app progress available. |
+| Read during an archive | Reader, cover, prefetch, and archive requests use a per-source queue. Different sites can progress independently. Each image releases its slot before the next one. The worker consumes cached originals without decoding and retains a separate durable vault copy. |
+| Upgrade | Open a pre-upgrade archive, retry a failed item, and check the original start order. Existing files and task rows remain usable. |
+
+WorkManager already owns persistent archive work. Its foreground worker can keep a user-started transfer running after the activity leaves the screen and publish progress using the dataSync service type. A foreground worker still depends on OS scheduling, battery policy, and Android 16 job quota. A force-stop requires the user to reopen the app. A transfer that needs website verification also needs user interaction. Switching schedulers would add a second persistence and recovery path for older devices. [Android long-running workers](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running)

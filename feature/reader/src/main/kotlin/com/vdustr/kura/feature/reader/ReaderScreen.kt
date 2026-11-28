@@ -112,6 +112,7 @@ import com.vdustr.kura.core.network.RefererPolicyInterceptor
 import com.vdustr.kura.core.prefetch.NoOpVaultMediaLocator
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.core.prefetch.VaultMediaLocator
+import com.vdustr.kura.core.ui.MediaPlaceholder
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
@@ -133,6 +134,9 @@ fun ReaderScreen(
     smartPrefetcher: SmartPrefetcher? = null,
     vaultMediaLocator: VaultMediaLocator = NoOpVaultMediaLocator,
     isOfflineVault: Boolean = false,
+    archiveProgress: Pair<Int, Int>? = null,
+    archiveActive: Boolean = false,
+    archiveStatus: String = "",
     onArchivePost: ((PostDetail) -> Unit)? = null,
     isReverseHorizontal: Boolean = false,
     onToggleReverseHorizontal: (() -> Unit)? = null,
@@ -222,7 +226,10 @@ fun ReaderScreen(
                                     onArchivePost != null &&
                                     mediaItems.isNotEmpty()
                                 ) {
-                                    IconButton(onClick = { onArchivePost(currentDetail) }) {
+                                    IconButton(
+                                        enabled = !archiveActive && archiveProgress?.first != mediaItems.size,
+                                        onClick = { onArchivePost(currentDetail) },
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Download,
                                             contentDescription = "封存下載",
@@ -272,6 +279,20 @@ fun ReaderScreen(
                                 containerColor = MaterialTheme.colorScheme.background,
                             ),
                         )
+                        if (archiveProgress != null) {
+                            val (done, total) = archiveProgress
+                            Text(
+                                "$archiveStatus · $done / $total",
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            if (archiveActive) {
+                                androidx.compose.material3.LinearProgressIndicator(progress = {
+                                    done.toFloat() /
+                                        total.coerceAtLeast(1)
+                                }, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
                         val expected = uiState.detail?.summary?.imageCountHint ?: 0
                         if (!isOfflineVault &&
                             uiState.detail != null &&
@@ -469,15 +490,7 @@ private fun WaterfallGallery(
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             loading = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 240.dp)
-                                        .background(MaterialTheme.colorScheme.surface),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                }
+                                MediaPlaceholder(Modifier.fillMaxWidth().height(240.dp))
                             },
                             error = {
                                 MediaErrorCard(
@@ -556,12 +569,7 @@ private fun GridGallery(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                             loading = {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                }
+                                MediaPlaceholder(Modifier.fillMaxSize())
                             },
                             error = {
                                 Column(
