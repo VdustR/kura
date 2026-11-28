@@ -12,10 +12,12 @@ import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.RefererPolicy
 import com.vdustr.kura.core.model.SiteId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class VaultViewModel(
@@ -65,9 +67,10 @@ class VaultViewModel(
         )
     }
 
-    fun getLocalFiles(task: DownloadTaskEntity): List<File> {
-        val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return emptyList()
-        return vaultStorage.listLocalMediaFiles(siteId, task.postId)
+    suspend fun getLocalFiles(task: DownloadTaskEntity): List<File> = withContext(Dispatchers.IO) {
+        val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return@withContext emptyList()
+        val filesByName = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
+        downloadDao.getItemsForTask(task.postKey).mapNotNull { item -> filesByName[item.localFileName] }
     }
 
     companion object {
