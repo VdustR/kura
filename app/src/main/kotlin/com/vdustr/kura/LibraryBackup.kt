@@ -43,6 +43,8 @@ internal data class LibraryManifest(
     val tasks: List<DownloadTaskEntity>,
     val items: List<DownloadItemEntity>,
     val files: Map<String, String>,
+    val pausedTasks: Set<String> = emptySet(),
+    val pendingDetails: Set<String> = emptySet(),
 )
 
 internal object LibraryBackup {
@@ -70,9 +72,18 @@ internal object LibraryBackup {
                 ),
                 db.bookmarkDao().observeAll().first(),
                 db.readHistoryDao().observeRecent(Int.MAX_VALUE).first(),
-                tasks,
+                tasks.map { task ->
+                    // Older v1 readers can retain partial files without starting unsupported work.
+                    if (task.status == "PAUSED" || (task.totalCount == 0 && task.status == "QUEUED")) {
+                        task.copy(status = if (task.completedCount > 0) "PARTIAL_FAILED" else "FAILED")
+                    } else {
+                        task
+                    }
+                },
                 tasks.flatMap { dao.getItemsForTask(it.postKey) },
                 hashes,
+                tasks.filter { it.status == "PAUSED" }.map { it.postKey }.toSet(),
+                tasks.filter { it.status == "QUEUED" && it.totalCount == 0 }.map { it.postKey }.toSet(),
             )
         }
         ZipOutputStream(output.buffered()).use { zip ->
@@ -146,7 +157,14 @@ internal object LibraryBackup {
                 db.withTransaction {
                     data.bookmarks.forEach { db.bookmarkDao().upsert(it) }
                     data.history.forEach { db.readHistoryDao().upsert(it) }
-                    data.tasks.forEach { db.downloadDao().upsertTask(it) }
+                    data.tasks.forEach { task ->
+                        val status = when (task.postKey) {
+                            in data.pausedTasks -> "PAUSED"
+                            in data.pendingDetails -> "QUEUED"
+                            else -> task.status
+                        }
+                        db.downloadDao().upsertTask(task.copy(status = status))
+                    }
                     db.downloadDao().upsertItems(data.items)
                 }
             } finally {
@@ -193,6 +211,11 @@ internal object LibraryBackup {
         NetworkPrefetchMode.valueOf(settings.prefetch)
         require(KuraHttpClientFactory.validUserAgent(settings.userAgent))
         val tasks = data.tasks.associateBy { it.postKey }
+        require(data.pausedTasks.all { tasks[it]?.status in setOf("FAILED", "PARTIAL_FAILED") })
+        for (key in data.pendingDetails) {
+            val task = requireNotNull(tasks[key])
+            require(task.totalCount == 0 && task.status == "FAILED" && key !in data.pausedTasks)
+        }
         require(tasks.size == data.tasks.size && data.items.distinctBy { it.itemKey }.size == data.items.size)
         require(data.bookmarks.distinctBy { it.postKey }.size == data.bookmarks.size)
         require(data.history.distinctBy { it.postKey }.size == data.history.size)

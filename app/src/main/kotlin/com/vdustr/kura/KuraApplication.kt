@@ -227,6 +227,25 @@ class KuraApplication :
         )
     }
 
+    override suspend fun prepareArchive(task: DownloadTaskEntity) {
+        val site = SiteId.valueOf(task.siteId)
+        val summary = com.vdustr.kura.core.model.PostSummary(
+            task.postId,
+            site,
+            task.boardKey,
+            task.title,
+            "",
+            task.sourceUrl,
+            task.coverUrl,
+            coverFetchViaBrowser = task.coverFetchViaBrowser == true,
+        )
+        val result = com.vdustr.kura.source.api.loadWithin(90_000L) {
+            siteSources.getValue(site).fetchPostDetail(summary)
+        }
+        require(result is com.vdustr.kura.source.api.SourceResult.Success && result.data.mediaItems.isNotEmpty())
+        postDownloadManager.prepareIfActive(result.data)
+    }
+
     override suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File =
         withOriginal(task.sourceUrl, item.url, item.refererPolicy, item.fetchViaBrowser) { input, mime ->
             val extension = when (mime?.substringBefore(';')?.lowercase()) {

@@ -21,6 +21,7 @@ import java.io.File
 interface DownloadDependenciesProvider {
     val database: KuraDatabase
     val vaultStorage: VaultStorage
+    suspend fun prepareArchive(task: DownloadTaskEntity)
     suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File
 }
 
@@ -31,7 +32,24 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         val task = inputData.getString(KEY_POST_KEY)?.let { dao.getTask(it) } ?: return Result.success()
         return albumLanes.run(task.sourceUrl) {
             val current = dao.getTask(task.postKey) ?: return@run Result.success()
-            download(provider, current)
+            if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
+            if (current.totalCount == 0) {
+                try {
+                    provider.prepareArchive(current)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    dao.updateProgress(task.postKey, 0, DownloadStatus.FAILED.name, System.currentTimeMillis())
+                    return@run Result.failure()
+                }
+            }
+            val ready = dao.getTask(task.postKey) ?: return@run Result.success()
+            if (ready.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
+            if (ready.totalCount == 0) {
+                dao.updateProgress(task.postKey, 0, DownloadStatus.FAILED.name, System.currentTimeMillis())
+                return@run Result.failure()
+            }
+            download(provider, ready)
         }
     }
 
@@ -51,9 +69,10 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         progress()
         for (item in pending) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (dao.getTask(task.postKey) == null) return Result.success()
+            if (dao.getTask(task.postKey)?.status != DownloadStatus.DOWNLOADING.name) return Result.success()
             try {
-                val file = provider.archiveMedia(task, item)
+                val file = provider.vaultStorage.findLocalMediaFile(site, task.postId, item.mediaId)
+                    ?: provider.archiveMedia(task, item)
                 dao.updateItemStatus(item.itemKey, DownloadStatus.COMPLETED.name, file.name, null)
                 completed++
             } catch (cancelled: CancellationException) {

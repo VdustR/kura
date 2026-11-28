@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Link
@@ -91,9 +90,7 @@ fun FeedScreen(
     onRequestVerification: (url: String, siteName: String, reason: String) -> Unit,
     modifier: Modifier = Modifier,
     prefetchAllowed: Boolean = true,
-    archiveProgress: Map<String, Pair<Int, Int>> = emptyMap(),
-    cacheJobs: Map<String, String> = emptyMap(),
-    onCachePost: ((PostSummary) -> Unit)? = null,
+    archiveAction: @Composable (PostSummary) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenArticleLink: (String) -> Boolean,
     onOpenVault: (() -> Unit)? = null,
@@ -282,25 +279,8 @@ fun FeedScreen(
                                     loadCover = prefetchAllowed || post.id in visiblePostIds,
                                     isEnriching = post.id in uiState.enrichingIds,
                                     onClick = { onPostClick(post) },
-                                    progress = archiveProgress["${post.siteId.name}:${post.id}"],
-                                ) {
-                                    if (onCachePost != null) {
-                                        val status = cacheJobs["post:${post.siteId.name}:${post.id}"]
-                                        val active = status in setOf("RUNNING", "ENQUEUED", "BLOCKED")
-                                        TextButton(enabled = !active, onClick = { onCachePost(post) }) {
-                                            Icon(Icons.Default.Download, null)
-                                            Text(
-                                                when (status) {
-                                                    "RUNNING" -> "快取中"
-                                                    "ENQUEUED", "BLOCKED" -> "已排隊"
-                                                    "FAILED" -> "重試快取"
-                                                    "SUCCEEDED" -> "重新快取"
-                                                    else -> "整篇快取"
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                                    titleAction = { archiveAction(post) },
+                                )
                             }
 
                             if (uiState.isLoadingMore) {

@@ -40,6 +40,8 @@ class LibraryBackupTest {
         app.database.bookmarkDao().upsert(bookmark)
         app.database.readHistoryDao().upsert(history)
         app.database.downloadDao().saveArchive(task, listOf(item))
+        val paused = task.copy(postKey = "PTT_BEAUTY:paused", postId = "paused", status = "PAUSED", completedCount = 0)
+        app.database.downloadDao().upsertTask(paused)
         val bytes = ByteArrayOutputStream().apply { LibraryBackup.export(app, this) }.toByteArray()
         val corrupt = ByteArrayOutputStream()
         ZipOutputStream(corrupt).use { zip ->
@@ -65,6 +67,8 @@ class LibraryBackupTest {
         assertTrue(!LibraryBackup.restore(app, bytes.inputStream()) { _, _ -> false })
         assertEquals(initial, pointer.getString("generation", ""))
         LibraryBackup.restore(app, bytes.inputStream()) { data, size ->
+            assertEquals("FAILED", data.tasks.single { it.postKey == paused.postKey }.status)
+            assertTrue(paused.postKey in data.pausedTasks)
             assertTrue(task in data.tasks)
             assertTrue(size >= image.size)
             true
@@ -74,6 +78,7 @@ class LibraryBackupTest {
         val db = KuraDatabase.build(app, app.storeName("kura.db", restoredId))
         try {
             assertEquals(task, db.downloadDao().getTask(post))
+            assertEquals(paused, db.downloadDao().getTask(paused.postKey))
             assertEquals(listOf(item), db.downloadDao().getItemsForTask(post))
             assertTrue(bookmark in db.bookmarkDao().observeAll().first())
             assertTrue(history in db.readHistoryDao().observeRecent().first())

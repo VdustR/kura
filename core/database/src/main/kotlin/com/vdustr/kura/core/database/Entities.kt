@@ -8,6 +8,7 @@ enum class DownloadStatus {
     QUEUED,
     DOWNLOADING,
     COMPLETED,
+    PAUSED,
     PARTIAL_FAILED,
     FAILED,
 }

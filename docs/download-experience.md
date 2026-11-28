@@ -20,8 +20,11 @@ WorkManager already owns persistent archive work. Its foreground worker can keep
 Swipe horizontally across the feed to select an adjacent visible source. Vertical
 scrolling stays with the current feed. The settings gear groups source visibility
 and ordering, the PTT score threshold, network and cache preferences, and backup.
-A card can queue the entire article in the evictable image cache as soon as its
-article identity is known. The fullscreen save action writes one original to
+The card and reader share a single offline archive task, even while article details
+are loading. The download icon starts it. A ring around the pause control shows
+progress by saved original; a moving ring indicates pending work. Pausing keeps
+saved originals. Resume and retry request missing files. A check marks a completed
+archive and disables repeat downloads. The fullscreen save action writes one original to
 the document destination chosen by the user.
 
 ## Portable backup v1

@@ -55,7 +55,7 @@ fun PostCoverCard(
     loadCover: Boolean,
     isEnriching: Boolean,
     onClick: () -> Unit,
-    progress: Pair<Int, Int>? = null,
+    titleAction: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -146,12 +146,6 @@ fun PostCoverCard(
                 }
             }
 
-            progress?.let { (done, total) ->
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { done.toFloat() / total.coerceAtLeast(1) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
             val accentColor = MaterialTheme.colorScheme.primary
             val textColor = MaterialTheme.colorScheme.onSurface
             val titleWithCount = remember(post.title, countHint, accentColor, textColor) {
@@ -174,16 +168,22 @@ fun PostCoverCard(
                 }
             }
 
-            Text(
-                text = titleWithCount,
-                style = MaterialTheme.typography.bodyMedium,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-            )
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = titleWithCount,
+                    style = MaterialTheme.typography.bodyMedium,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+                titleAction?.invoke()
+            }
             footer()
         }
     }

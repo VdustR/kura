@@ -160,6 +160,7 @@ fun VaultScreen(
                         val status = when (task.status) {
                             DownloadStatus.DOWNLOADING.name -> "下載中"
                             DownloadStatus.COMPLETED.name -> "已下載"
+                            DownloadStatus.PAUSED.name -> "已暫停"
                             DownloadStatus.FAILED.name -> "失敗"
                             DownloadStatus.PARTIAL_FAILED.name -> "部分失敗"
                             else -> "排隊中"
@@ -184,7 +185,11 @@ fun VaultScreen(
                             ArchiveMenu(
                                 enabled = progress == null && pendingKey == null,
                                 hasFiles = hasLocal,
-                                failed = task.status.endsWith("FAILED"),
+                                retryLabel = when {
+                                    task.status == DownloadStatus.PAUSED.name -> "繼續封存"
+                                    task.status.endsWith("FAILED") -> "重試"
+                                    else -> null
+                                },
                                 onAlbum = {
                                     if (Build.VERSION.SDK_INT < 29) {
                                         pendingKey = task.postKey
@@ -258,7 +263,7 @@ private fun ArchiveFilters(
 private fun ArchiveMenu(
     enabled: Boolean,
     hasFiles: Boolean,
-    failed: Boolean,
+    retryLabel: String?,
     onAlbum: () -> Unit,
     onZip: () -> Unit,
     onRetry: () -> Unit,
@@ -277,7 +282,7 @@ private fun ArchiveMenu(
                 DropdownMenuItem(text = { Text(label) }, onClick = { select(onAlbum) })
                 DropdownMenuItem(text = { Text("匯出 CBZ") }, onClick = { select(onZip) })
             }
-            if (failed) DropdownMenuItem(text = { Text("重試") }, onClick = { select(onRetry) })
+            if (retryLabel != null) DropdownMenuItem(text = { Text(retryLabel) }, onClick = { select(onRetry) })
             DropdownMenuItem(text = { Text("刪除封存") }, onClick = { select(onDelete) })
         }
     }

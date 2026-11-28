@@ -1,7 +1,6 @@
 package com.vdustr.kura
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -12,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -177,24 +177,28 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val cacheJobs by remember {
-                    PostCacheWorker.observe(this@MainActivity)
+                val archives by remember {
+                    app.database.downloadDao().observeAllTasks()
                 }.collectAsState(initial = emptyList())
-                val cacheStates = remember(cacheJobs) {
-                    cacheJobs.sortedBy { if (it.state.isFinished) 0 else 1 }.associate {
-                        it.tags.first { tag -> tag.startsWith("post:") } to it.state.name
+                val tasks = remember(archives) { archives.associateBy { it.postKey } }
+                val archiveAction: @Composable (PostSummary, PostDetail?) -> Unit = { post, detail ->
+                    val key = "${post.siteId.name}:${post.id}"
+                    ArchiveButton(tasks[key], onPause = { scope.launch { app.postDownloadManager.pause(key) } }) {
+                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                            !requestedNotifications &&
+                            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestedNotifications = true
+                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        scope.launch { app.postDownloadManager.requestArchive(post, detail) }
                     }
                 }
                 when (val screen = currentScreen) {
                     is AppScreen.Feed -> {
-                        val archives by remember { app.database.downloadDao().observeActiveTasks() }
-                            .collectAsState(initial = emptyList())
                         FeedScreen(
-                            cacheJobs = cacheStates,
-                            onCachePost = { post -> PostCacheWorker.enqueue(this@MainActivity, post) },
-                            archiveProgress = remember(archives) {
-                                archives.associate { it.postKey to (it.completedCount to it.totalCount) }
-                            },
+                            archiveAction = { post -> archiveAction(post, null) },
                             viewModel = feedViewModel,
                             onOpenArticleLink = { input ->
                                 val post = resolveArticleLink(input, feedUiState.posts, feedUiState.selectedSite)
@@ -277,21 +281,17 @@ class MainActivity : ComponentActivity() {
                         )
                         activeReaderVm = readerViewModel
 
-                        val download by remember(screen.summary.siteId, screen.summary.id) {
-                            app.database.downloadDao().observeTask("${screen.summary.siteId.name}:${screen.summary.id}")
-                        }.collectAsState(initial = null)
+                        val download = tasks["${screen.summary.siteId.name}:${screen.summary.id}"]
                         val saveImage = rememberSaveOriginal(app, screen.summary)
                         ReaderScreen(
-                            onCachePending = { PostCacheWorker.enqueue(this@MainActivity, screen.summary) },
-                            cachePending =
-                            cacheStates["post:${screen.summary.siteId.name}:${screen.summary.id}"] in
-                                setOf("RUNNING", "ENQUEUED", "BLOCKED"),
+                            archiveAction = { detail -> archiveAction(screen.summary, detail) },
                             onSaveImage = saveImage,
                             archiveProgress = download?.let { it.completedCount to it.totalCount },
                             archiveActive = download?.status in setOf("QUEUED", "DOWNLOADING"),
                             archiveStatus = when (download?.status) {
                                 "QUEUED" -> "排隊中"
                                 "DOWNLOADING" -> "下載中"
+                                "PAUSED" -> "已暫停"
                                 "COMPLETED" -> "已下載"
                                 "PARTIAL_FAILED", "FAILED" -> "下載失敗"
                                 else -> ""
@@ -307,24 +307,6 @@ class MainActivity : ComponentActivity() {
                                 val next = !viewerReverseHorizontal
                                 viewerReverseHorizontal = next
                                 app.viewerReverseHorizontal = next
-                            },
-                            onArchivePost = { detail ->
-                                if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                                    !requestedNotifications &&
-                                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    requestedNotifications = true
-                                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                scope.launch {
-                                    app.postDownloadManager.enqueuePostDownload(detail)
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "已加入離線封存佇列 (${detail.mediaItems.size}P)",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
                             },
                             onBack = backAction,
                             onOpenInWebView = { url, siteName, reason ->
