@@ -13,6 +13,7 @@ enum class SiteId(val displayName: String) {
     BUONDUA("Buondua"),
     V2PH("v2ph"),
     COSPLAYTELE("CosplayTele"),
+    FOURKHD("4KHD"),
 }
 
 @Serializable

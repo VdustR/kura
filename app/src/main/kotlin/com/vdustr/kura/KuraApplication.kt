@@ -28,6 +28,7 @@ import com.vdustr.kura.source.cosplaytele.CosplayTeleSource
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.everia.EveriaSource
+import com.vdustr.kura.source.fourkhd.FourKhdSource
 import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import com.vdustr.kura.source.v2ph.V2phSource
@@ -152,6 +153,12 @@ class KuraApplication :
             )
             register(
                 CosplayTeleSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                FourKhdSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),
