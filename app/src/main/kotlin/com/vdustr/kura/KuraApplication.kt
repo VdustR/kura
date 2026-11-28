@@ -139,8 +139,10 @@ class KuraApplication :
         PostDownloadManager(this, database, vaultStorage)
     }
 
+    private val dcardCooldown by lazy { com.vdustr.kura.core.network.DcardCooldown.from(this) }
+
     val webViewBrowserFetcher: AndroidWebViewBrowserFetcher by lazy {
-        AndroidWebViewBrowserFetcher(this)
+        AndroidWebViewBrowserFetcher(this, dcardCooldown)
     }
 
     val sourceRegistry: SourceRegistry by lazy {
@@ -148,7 +150,7 @@ class KuraApplication :
             okHttpClient = okHttpClient,
             mediaResolver = mediaResolver,
             webViewBrowserFetcher = webViewBrowserFetcher,
-            jsonFetcher = AndroidWebViewJsonFetcher(this),
+            jsonFetcher = AndroidWebViewJsonFetcher(this, dcardCooldown),
             diskStore = FilePostDetailDiskStore(cacheDir),
             minPushCount = { pttMinPushCount },
         )

@@ -35,10 +35,13 @@ import kotlin.coroutines.resume
  * Unified Chromium WebView-backed page and image fetcher sharing [CookieManager],
  * `localStorage`, and real browser TLS/Sec-CH-UA fingerprints with [WebViewVerificationActivity].
  */
-class AndroidWebViewBrowserFetcher(private val context: Context) :
-    BrowserPageFetcher,
+class AndroidWebViewBrowserFetcher(
+    private val context: Context,
+    private val dcardCooldown: DcardCooldown = DcardCooldown.from(context),
+) : BrowserPageFetcher,
     BrowserImageFetcher {
 
+    private val dcardImages = DcardRequestQueue<Pair<String, String?>, BrowserImageResult>(dcardCooldown)
     private val imageSemaphore = Semaphore(3)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -236,8 +239,15 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
             result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
         }
 
+    override suspend fun fetchImageBytes(url: String, refererUrl: String?): BrowserImageResult {
+        if (DcardCooldown.appliesTo(refererUrl) || DcardCooldown.appliesTo(url)) {
+            return dcardImages.run(url to refererUrl) { loadImage(url, refererUrl, dcardCooldown) }
+        }
+        return loadImage(url, refererUrl, null)
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-    override suspend fun fetchImageBytes(url: String, refererUrl: String?): BrowserImageResult =
+    private suspend fun loadImage(url: String, refererUrl: String?, cooldown: DcardCooldown?): BrowserImageResult =
         imageSemaphore.withPermit {
             withContext(Dispatchers.Main) {
                 if (!hasSystemWebView()) {
@@ -245,6 +255,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                         FetchFailure.WebViewUnavailable.MESSAGE,
                     )
                 }
+                cooldown?.message()?.let { return@withContext BrowserImageResult.Error(it) }
                 val result = withTimeoutOrNull(18_000L) {
                     suspendCancellableCoroutine { cont ->
                         val webView = createConfiguredWebView()
@@ -298,6 +309,16 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                 request: WebResourceRequest?,
                                 errorResponse: WebResourceResponse?,
                             ) {
+                                if (cooldown != null &&
+                                    errorResponse?.statusCode == 429 &&
+                                    (request?.isForMainFrame == true || request?.url?.toString() == view?.url)
+                                ) {
+                                    val retry = errorResponse.responseHeaders?.entries?.firstOrNull {
+                                        it.key.equals("Retry-After", true)
+                                    }?.value
+                                    completeOnce(BrowserImageResult.Error(cooldown.record(retry)))
+                                    return
+                                }
                                 if (request?.isForMainFrame == true) {
                                     val status = errorResponse?.statusCode ?: 0
                                     completeOnce(BrowserImageResult.Error("Image HTTP $status"))
@@ -319,7 +340,11 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                             }
 
                             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                                if (!fetchInjected.compareAndSet(false, true)) return
+                                if (finished.get() || !fetchInjected.compareAndSet(false, true)) return
+                                cooldown?.message()?.let {
+                                    completeOnce(BrowserImageResult.Error(it))
+                                    return
+                                }
                                 val js = """
                                 (async function() {
                                   try {
