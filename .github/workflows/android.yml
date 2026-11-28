@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -26,4 +27,6 @@ jobs:
           cache: gradle
           problem-matcher: true
       - name: Check formatting, analyze Android modules, build, and test
-        run: ./gradlew spotlessCheck lintDebug assembleDebug test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/verify-changes.py "$BASE_SHA"

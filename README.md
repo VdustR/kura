@@ -24,3 +24,9 @@ Android Lint writes a report for each Android module under its `build/reports/li
 ## License
 
 See [LICENSE](LICENSE).
+
+## Verification and releases
+
+Pull requests run Spotless and verify changed source modules and their downstream consumers. Changes outside module source trees run the full suite. Each release runs all tests, Android Lint, and both build variants.
+
+To publish a release, raise both the semantic version and Android version code in `version.properties` and merge to `main`. The release workflow can also be dispatched on `main` to retry. A separate signing job validates the APK package and version, signs with the release environment credentials, checks the pinned certificate, and publishes the APK and its SHA-256 checksum to GitHub Releases. Existing published assets must match on retry.
