@@ -23,18 +23,8 @@ import com.vdustr.kura.feature.feed.resolveOrderedSites
 import com.vdustr.kura.source.api.BrowserImageResult
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
-import com.vdustr.kura.source.buondua.BuonduaSource
-import com.vdustr.kura.source.cosplaytele.CosplayTeleSource
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
-import com.vdustr.kura.source.dcard.DcardSexSource
-import com.vdustr.kura.source.elitebabes.EliteBabesSource
-import com.vdustr.kura.source.everia.EveriaSource
-import com.vdustr.kura.source.fourkhd.FourKhdSource
-import com.vdustr.kura.source.jkf.JkfSource
-import com.vdustr.kura.source.misskon.MissKonSource
-import com.vdustr.kura.source.pornpics.PornPicsSource
 import com.vdustr.kura.source.ptt.PttBeautySource
-import com.vdustr.kura.source.v2ph.V2phSource
 import okhttp3.OkHttpClient
 
 class KuraApplication :
@@ -97,94 +87,15 @@ class KuraApplication :
         AndroidWebViewBrowserFetcher(this)
     }
 
-    val postDetailDiskStore by lazy {
-        FilePostDetailDiskStore(cacheDir)
-    }
-
     val sourceRegistry: SourceRegistry by lazy {
-        SourceRegistry.build(diskStore = postDetailDiskStore) {
-            register(
-                PttBeautySource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                    minPushCountProvider = { pttMinPushCount },
-                ),
-            )
-            register(
-                JkfSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                    siteId = SiteId.JKF_CLASSIC_BEAUTY,
-                    boardId = "1140",
-                    boardTitle = "JKF 經典美圖",
-                    browserPageFetcher = webViewBrowserFetcher,
-                ),
-            )
-            register(
-                JkfSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                    siteId = SiteId.JKF_COOL_PHOTO,
-                    boardId = "234",
-                    boardTitle = "JKF 清涼寫真",
-                    browserPageFetcher = webViewBrowserFetcher,
-                ),
-            )
-            register(
-                DcardSexSource(
-                    fetcher = AndroidWebViewJsonFetcher(this@KuraApplication),
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                EveriaSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                BuonduaSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                V2phSource(
-                    browserPageFetcher = webViewBrowserFetcher,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                CosplayTeleSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                FourKhdSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                MissKonSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                EliteBabesSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-            register(
-                PornPicsSource(
-                    okHttpClient = okHttpClient,
-                    mediaResolver = mediaResolver,
-                ),
-            )
-        }
+        createSourceRegistry(
+            okHttpClient = okHttpClient,
+            mediaResolver = mediaResolver,
+            webViewBrowserFetcher = webViewBrowserFetcher,
+            jsonFetcher = AndroidWebViewJsonFetcher(this),
+            diskStore = FilePostDetailDiskStore(cacheDir),
+            minPushCount = { pttMinPushCount },
+        )
     }
 
     val siteSources: Map<SiteId, SiteSource>

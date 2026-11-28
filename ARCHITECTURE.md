@@ -1,46 +1,22 @@
-# Kura System Architecture (`ARCHITECTURE.md`)
+# Kura architecture
 
-## 1. High-Level Principles
-1. **Strict Source Isolation:** Core UI, prefetcher, cache, and downloader only depend on `:core:model` and `:source:api` (`SiteSource`). Site-specific HTML/API quirks stay inside `:source:<site>`.
-2. **User-Driven Session Sharing:** `android.webkit.CookieManager` is the single source of truth for cookies and clearance tokens (`cf_clearance`, `over18`, member sessions). OkHttp reads/writes it via `AndroidCookieJar`. Sites requiring strict browser TLS fingerprints (e.g., Dcard) use a `WebViewFetcher` fallback.
-3. **Zero Duplicate Downloads:** A 3-tier media pipeline ensures images fetched during browsing or prefetching are reused across Gallery, Viewer, and Offline Vault.
+## Source registration and verification
 
-## 2. Module Dependency Graph
+`KuraApplication` owns the shared HTTP client, Coil image loader, Room database and prefetcher. The app's `KuraSources.kt` registers the adapters in default display order. Two JKF registrations use separate board IDs. `:source:api` owns the ordered registry, its caching wrapper, and the browser fetch interfaces. Duplicate site IDs are rejected at registration. The feed and reader use the registry to select a source.
 
-```text
-app/                      # Navigation, Hilt DI graph, baseline profile
-feature/
-  ├── feed/               # Site/board switcher, post list (Paging 3), verification banner
-  ├── reader/             # Gallery (waterfall/grid) + Fullscreen Viewer (Telephoto + Media3)
-  ├── vault/              # Offline archive browser, download queue, SAF ZIP/CBZ & MediaStore export
-  └── settings/           # Cache limits, prefetch policy (Wi-Fi/cellular), privacy lock
-source/
-  ├── api/                # SiteSource interface & capability descriptors
-  ├── ptt/                # PTT Beauty HTML adapter (OkHttp + Jsoup)
-  ├── jkf/                # JKF Nuxt/API adapter (boards 1140, 234 + WebView session)
-  └── dcard/              # Dcard Sex adapter (WebView verification + WebViewFetcher)
-core/
-  ├── model/              # SiteId, Board, PostSummary, PostDetail, MediaItem, FetchFailure
-  ├── media-resolver/     # Shared host normalization (Imgur Referer stripping, meee, mopix, twimg)
-  ├── network/            # OkHttpClient, AndroidCookieJar, per-host RateLimiter, WebViewVerification
-  ├── database/           # Room DB (bookmarks, read history, download tasks/items)
-  ├── prefetch/           # Windowed SmartPrefetcher with scroll cancellation
-  └── download/           # WorkManager per-item downloader + streaming ZIP/MediaStore exporter
-```
+Each adapter owns its site's pagination, parsing and verification detection. OkHttp shares the WebView cookie store through `AndroidCookieJar`. When a source returns `VerificationRequired`, the user can open the verification activity, complete the site's prompt and retry. The app stores the PTT filter, site order and viewer direction in shared preferences.
 
-## 3. Core Engines
+## Browsing and offline storage
 
-### A. 3-Tier Media Storage
-- **L1 Memory Cache (Coil 3):** ~20–25% of app heap for instant Gallery ↔ Viewer transitions.
-- **L2 Disk Cache (Coil 3 LRU):** Configurable cap (e.g. 1–2 GB) in app `cacheDir`. Prefetcher writes here.
-- **L3 Offline Vault:** Permanent user-archived posts in app-private `filesDir/vault/<site>/<postId>/` with `.nomedia`. Reader resolves L3 → L2 → Network.
+- `:feature:feed` loads boards and schedules nearby post prefetches. `:feature:reader` presents the gallery and fullscreen viewer. `:core:prefetch` schedules media requests under the current network policy.
+- Coil uses a memory cache capped at 22% of heap and a 512 MiB disk cache shared by HTTP and browser image fetching. Parsed post details have a separate disk store in the app cache. Android may evict cache files.
+- `:core:download` uses WorkManager to write archived media into app-private files. Room records each item, its reading position and its download status. The reader resolves archived files before requesting remote images.
+- `:feature:vault` can reopen an archive, retry downloads, or export completed media. CBZ export uses the Storage Access Framework and preserves the stored reading order.
 
-### B. Smart Prefetcher
-- **Feed Stage:** When list scrolling settles, prefetch `PostDetail` metadata + cover thumbnail for the next 2–3 items.
-- **Reader Stage:** Prefetch `current + 1 .. current + 4` full-resolution media items into Coil Disk Cache.
-- **Cancellation & Rate Limiting:** Scrolling past items cancels in-flight prefetch jobs immediately so the visible viewport gets full bandwidth. Per-host rate limiters prevent triggering 429/403 on image hosts.
+## Diagnostics
 
-### C. Per-Item Download & Streaming Export
-- Room tracks `DownloadTaskEntity` (post-level) and `DownloadItemEntity` (media-level: `Queued | Downloading | Completed | Failed`).
-- Failed items can be retried individually without re-downloading completed images.
-- Exports stream directly through `ZipOutputStream` over Android SAF (`ACTION_CREATE_DOCUMENT`) for `.zip`/`.cbz`, or via `MediaStore` to Pictures/Kura.
+Run Android Lint from the root to include library manifests. To trace WebView extraction on a connected test device, run `adb logcat -s KuraBrowserFetcher:D`. This tag reports timing limits, verification outcomes and image counts. Its messages omit page URLs, extracted image URLs and page text.
+
+## Product boundaries
+
+The current app has no standalone settings module. Network prefetch policies exist in core. Cache size is set at construction. Room defines bookmark and history tables, but the app has no bookmark or history screen. The repository has no app-specific baseline profile generator. Release builds can package profiles supplied by dependencies. The app uses manual dependency wiring and source-specific pagination.
