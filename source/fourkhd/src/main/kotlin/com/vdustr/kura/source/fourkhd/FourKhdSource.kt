@@ -14,6 +14,7 @@ import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -46,16 +47,18 @@ class FourKhdSource(
                 if (pageNum == 1) {
                     "${baseUrl.trimEnd('/')}/"
                 } else {
-                    "${baseUrl.trimEnd('/')}/page/$pageNum"
+                    "${baseUrl.trimEnd('/')}/?query-3-page=$pageNum"
                 }
             try {
                 val html = fetchHtml(url)
                 val doc = Jsoup.parse(html, url)
                 val items = parseBoardList(doc)
-                val nextPageMarker = "/page/${pageNum + 1}"
+                val nextPage = (pageNum + 1).toString()
                 val hasNext =
                     items.isNotEmpty() &&
-                        doc.select("a[href]").any { it.attr("href").contains(nextPageMarker) }
+                        doc.select("a.page-numbers[href]").any {
+                            it.absUrl("href").toHttpUrlOrNull()?.queryParameter("query-3-page") == nextPage
+                        }
                 SourceResult.Success(
                     PostPage(
                         items = items,

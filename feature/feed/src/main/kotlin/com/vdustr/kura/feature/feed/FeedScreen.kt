@@ -1,6 +1,7 @@
 package com.vdustr.kura.feature.feed
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.ImageNotSupported
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
@@ -51,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -106,6 +109,7 @@ fun FeedScreen(
     modifier: Modifier = Modifier,
     prefetchAllowed: Boolean = true,
     onOpenSettings: () -> Unit,
+    onOpenArticleLink: (String) -> Boolean,
     onOpenVault: (() -> Unit)? = null,
     orderedSites: List<SiteId> = SiteId.entries,
     hiddenSites: Set<SiteId> = emptySet(),
@@ -114,8 +118,11 @@ fun FeedScreen(
     pttMinPushCount: Int = 50,
     onPttMinPushCountChange: ((Int) -> Unit)? = null,
     gridState: LazyGridState = rememberLazyGridState(),
+    siteScrollState: ScrollState = rememberScrollState(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var linkInput by remember { mutableStateOf<String?>(null) }
+    var invalidLink by remember { mutableStateOf(false) }
     var showOrderDialog by remember { mutableStateOf(false) }
 
     val visiblePostIds by remember(gridState) {
@@ -141,8 +148,14 @@ fun FeedScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore, uiState.nextCursor) {
-        if (shouldLoadMore && uiState.nextCursor != null) {
+    LaunchedEffect(
+        shouldLoadMore,
+        uiState.nextCursor,
+        uiState.selectedSite,
+        uiState.isRefreshing,
+        uiState.isLoadingInitial,
+    ) {
+        if ((shouldLoadMore || uiState.posts.isEmpty()) && uiState.nextCursor != null && uiState.failure == null) {
             viewModel.loadMore()
         }
     }
@@ -168,6 +181,12 @@ fun FeedScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        invalidLink = false
+                        linkInput = ""
+                    }) {
+                        Icon(Icons.Default.Link, "開啟文章網址")
+                    }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
                     if (onSiteOrderChange != null) {
                         IconButton(onClick = { showOrderDialog = true }) {
@@ -205,12 +224,13 @@ fun FeedScreen(
                 .padding(innerPadding),
         ) {
             SiteFilterRow(
+                scrollState = siteScrollState,
                 selectedSite = uiState.selectedSite,
                 orderedSites = orderedSites.filterNot(hiddenSites::contains),
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
-            if (uiState.selectedSite == SiteId.V2PH) {
+            if (uiState.selectedSite == SiteId.V2PH || uiState.selectedSite.v2phDirectory != null) {
                 TextButton(onClick = {
                     onRequestVerification("https://www.v2ph.com/", "V2PH", "請從網站選單登入，完成後返回相簿。")
                 }) { Text("登入 V2PH") }
@@ -241,7 +261,7 @@ fun FeedScreen(
             } else if (failure != null && uiState.posts.isNotEmpty()) {
                 InlineErrorBanner(
                     failure = failure,
-                    onRetry = { viewModel.refresh() },
+                    onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.refresh() },
                 )
             }
 
@@ -257,7 +277,7 @@ fun FeedScreen(
                 failure != null && failure !is FetchFailure.VerificationRequired && uiState.posts.isEmpty() -> {
                     EmptyErrorState(
                         failure = failure,
-                        onRetry = { viewModel.loadInitial() },
+                        onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.loadInitial() },
                     )
                 }
                 else -> {
@@ -303,6 +323,32 @@ fun FeedScreen(
         }
     }
 
+    linkInput?.let { input ->
+        AlertDialog(
+            onDismissRequest = { linkInput = null },
+            title = { Text("開啟文章網址") },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = {
+                        linkInput = it
+                        invalidLink = false
+                    },
+                    label = { Text("文章網址") },
+                    singleLine = true,
+                    isError = invalidLink,
+                    supportingText = { if (invalidLink) Text("請輸入支援網站的文章或相簿網址") },
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = input.isNotBlank(), onClick = {
+                    if (onOpenArticleLink(input)) linkInput = null else invalidLink = true
+                }) { Text("開啟") }
+            },
+            dismissButton = { TextButton(onClick = { linkInput = null }) { Text("取消") } },
+        )
+    }
+
     if (showOrderDialog && onSiteOrderChange != null) {
         SiteOrderDialog(
             orderedSites = orderedSites,
@@ -312,7 +358,7 @@ fun FeedScreen(
                 onSiteOrderChange(moveSite(orderedSites, from, to))
             },
             onReset = {
-                onHiddenSitesChange(emptySet())
+                onHiddenSitesChange(SiteId.entries.filter { it.v2phDirectory != null }.toSet())
                 onSiteOrderChange(SiteId.entries.filter { it in uiState.supportedSites })
             },
             onDismiss = { showOrderDialog = false },
@@ -322,6 +368,7 @@ fun FeedScreen(
 
 @Composable
 private fun SiteFilterRow(
+    scrollState: ScrollState,
     selectedSite: SiteId,
     orderedSites: List<SiteId>,
     supportedSites: Set<SiteId>,
@@ -330,7 +377,7 @@ private fun SiteFilterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

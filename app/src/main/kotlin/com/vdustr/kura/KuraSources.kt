@@ -108,4 +108,7 @@ internal fun createSourceRegistry(
             mediaResolver = mediaResolver,
         ),
     )
+    SiteId.entries.filter { it.v2phDirectory != null }.forEach { site ->
+        register(V2phSource(webViewBrowserFetcher, mediaResolver, siteId = site))
+    }
 }

@@ -11,6 +11,7 @@ data class FeedUiState(
     val nextCursor: String? = null,
     val isLoadingInitial: Boolean = false,
     val isRefreshing: Boolean = false,
+    val appendFailed: Boolean = false,
     val isLoadingMore: Boolean = false,
     val enrichingIds: Set<String> = emptySet(),
     val enrichedIds: Set<String> = emptySet(),

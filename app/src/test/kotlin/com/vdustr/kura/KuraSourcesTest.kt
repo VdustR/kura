@@ -12,6 +12,18 @@ import org.junit.Test
 
 class KuraSourcesTest {
     @Test
+    fun `all V2PH directories start hidden including upgrades with existing visibility preferences`() {
+        val directories = SiteId.entries.filter { it.v2phDirectory != null }.toSet()
+        assertEquals(18, directories.size)
+        assertEquals(18, directories.map { it.v2phDirectory }.distinct().size)
+        assertEquals(directories, resolveHiddenSites(SiteId.entries, emptySet(), emptySet()))
+        assertEquals(
+            directories - SiteId.V2PH_TAIWAN + SiteId.EVERIA,
+            resolveHiddenSites(SiteId.entries, setOf("EVERIA"), setOf("V2PH_TAIWAN")),
+        )
+    }
+
+    @Test
     fun `each supported site is registered in default display order without fetching`() {
         val registry = createSourceRegistry(
             okHttpClient = OkHttpClient(),

@@ -52,7 +52,7 @@ class FourKhdSourceTest {
                       <h2 class="wp-block-post-title"><a href="$base/content/sample-album.html">Sample Album</a></h2>
                     </li>
                   </ul>
-                  <a href="$base/page/2">2</a>
+                  <a class="page-numbers" href="?query-3-page=2&amp;cst">2</a>
                 </body></html>
                 """.trimIndent(),
             ),
@@ -66,6 +66,11 @@ class FourKhdSourceTest {
         assertEquals("Sample Album", page.items[0].title)
         assertEquals("https://i0.wp.com/pic.4khd.com/cover.jpg", page.items[0].coverUrl)
         assertEquals("2", page.nextCursor)
+        server.enqueue(MockResponse().setBody("<html></html>"))
+        val last = source.fetchBoardPosts("latest", page.nextCursor) as SourceResult.Success
+        server.takeRequest()
+        assertEquals("/?query-3-page=2", server.takeRequest().path)
+        assertEquals(null, last.data.nextCursor)
     }
 
     @Test

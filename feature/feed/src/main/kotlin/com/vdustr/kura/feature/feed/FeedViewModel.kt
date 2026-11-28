@@ -41,6 +41,10 @@ class FeedViewModel(
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
+    private val savedFeeds = mutableMapOf<SiteId, FeedUiState>()
+    private val cursorsBySite = mutableMapOf<SiteId, MutableSet<String>>()
+    private val consumedCursors: MutableSet<String>
+        get() = cursorsBySite.getOrPut(_uiState.value.selectedSite) { mutableSetOf() }
     private var boardJob: Job? = null
     private var pendingEnrichJob: Job? = null
 
@@ -67,6 +71,7 @@ class FeedViewModel(
                 isLoadingInitial = !refreshing,
                 isRefreshing = refreshing,
                 isLoadingMore = false,
+                appendFailed = false,
                 enrichingIds = emptySet(),
                 enrichedIds = emptySet(),
                 failure = null,
@@ -77,9 +82,10 @@ class FeedViewModel(
             ensureActive()
             _uiState.update { current ->
                 val loaded = current.copy(isLoadingInitial = false, isRefreshing = false)
+                if (result is SourceResult.Success) consumedCursors.clear()
                 when (result) {
                     is SourceResult.Success -> loaded.copy(
-                        posts = result.data.items,
+                        posts = result.data.items.distinctBy { it.id },
                         nextCursor = result.data.nextCursor,
                     )
                     is SourceResult.Failure -> loaded.copy(failure = result.error)
@@ -95,22 +101,27 @@ class FeedViewModel(
         val cursor = state.nextCursor ?: return
         if (state.isLoadingMore || state.isLoadingInitial || state.isRefreshing) return
 
-        _uiState.update { it.copy(isLoadingMore = true) }
+        _uiState.update { it.copy(isLoadingMore = true, failure = null, appendFailed = false) }
         boardJob = viewModelScope.launch {
             val result = source.fetchBoardPosts(boardKey, cursor)
             ensureActive()
             _uiState.update { current ->
                 when (result) {
                     is SourceResult.Success -> {
+                        consumedCursors.add(cursor)
                         val existingIds = current.posts.mapTo(HashSet()) { it.id }
                         current.copy(
                             posts = current.posts + result.data.items.filter { existingIds.add(it.id) },
-                            nextCursor = result.data.nextCursor,
+                            nextCursor = result.data.nextCursor?.takeUnless(consumedCursors::contains),
                             isLoadingMore = false,
                             failure = null,
                         )
                     }
-                    is SourceResult.Failure -> current.copy(isLoadingMore = false, failure = result.error)
+                    is SourceResult.Failure -> current.copy(
+                        isLoadingMore = false,
+                        failure = result.error,
+                        appendFailed = true,
+                    )
                 }
             }
         }
@@ -224,21 +235,19 @@ class FeedViewModel(
 
     fun selectSite(siteId: SiteId) {
         if (siteId == _uiState.value.selectedSite || !sources.containsKey(siteId)) return
+        boardJob?.cancel()
         cancelAllEnrichments()
-        _uiState.update {
-            it.copy(
-                selectedSite = siteId,
-                posts = emptyList(),
-                nextCursor = null,
-                isLoadingInitial = false,
+        val previous = _uiState.value
+        if (previous.posts.isNotEmpty()) {
+            savedFeeds[previous.selectedSite] = previous.copy(
                 isRefreshing = false,
                 isLoadingMore = false,
                 enrichingIds = emptySet(),
-                enrichedIds = emptySet(),
-                failure = null,
             )
         }
-        loadInitial()
+        val saved = savedFeeds.remove(siteId)
+        _uiState.value = saved ?: FeedUiState(selectedSite = siteId, supportedSites = sources.keys)
+        if (saved == null) loadInitial()
     }
 
     private fun cancelAllEnrichments() {

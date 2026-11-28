@@ -118,6 +118,33 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `append retries the failed cursor and stops when the site returns an earlier cursor`() = runTest {
+        val requests = mutableListOf<String?>()
+        val source = object : SiteSource by FakeFeedSiteSource(emptyMap()) {
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                requests.add(cursor)
+                if (cursor == "B" && requests.count { it == "B" } == 1) {
+                    return SourceResult.Failure(FetchFailure.NetworkError("offline"))
+                }
+                val next = if (cursor == "A") "B" else "A"
+                return SourceResult.Success(PostPage(emptyList(), next))
+            }
+        }
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+        repeat(2) {
+            vm.loadMore()
+            advanceUntilIdle()
+        }
+        assertTrue(vm.uiState.value.appendFailed)
+        assertEquals("B", vm.uiState.value.nextCursor)
+        vm.loadMore()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.nextCursor)
+        assertEquals(listOf(null, "A", "B", "B"), requests)
+    }
+
+    @Test
     fun `loads initial page and appends deduplicated next page`() = runTest {
         val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
         val p2 = PostSummary("2", SiteId.PTT_BEAUTY, "Beauty", "Post 2", "b", "https://ptt.cc/2")
@@ -236,6 +263,27 @@ class FeedViewModelTest {
         assertEquals(listOf(refreshed), vm.uiState.value.posts)
         assertFalse(vm.uiState.value.isLoadingMore)
         assertEquals("next", vm.uiState.value.nextCursor)
+    }
+
+    @Test
+    fun `switching back restores appended posts and their cursor`() = runTest {
+        val post = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "First", "", "/1")
+        val source = FakeFeedSiteSource(
+            mapOf(
+                null to SourceResult.Success(PostPage(listOf(post), "2")),
+                "2" to SourceResult.Success(PostPage(listOf(post.copy(id = "2")), "3")),
+            ),
+        )
+        val vm = FeedViewModel(mapOf(SiteId.PTT_BEAUTY to source, SiteId.EVERIA to source))
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        vm.selectSite(SiteId.EVERIA)
+        advanceUntilIdle()
+        vm.selectSite(SiteId.PTT_BEAUTY)
+        advanceUntilIdle()
+        assertEquals(listOf("1", "2"), vm.uiState.value.posts.map { it.id })
+        assertEquals("3", vm.uiState.value.nextCursor)
     }
 
     @Test
