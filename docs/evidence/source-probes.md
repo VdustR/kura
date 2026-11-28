@@ -69,3 +69,8 @@ This document records verified external-system observations for Kura v1 target s
 ## 7. v2ph (`v2ph.com`)
 - **Probed:** `https://www.v2ph.com/` and `https://www.v2ph.com/category/all` (`HTTP 403`, `server=cloudflare`, `cf-mitigated=challenge`).
 - **Strategy:** Routes both list and album detail through `BrowserPageFetcher` (`AndroidWebViewBrowserFetcher`). Surfaces `FetchFailure.VerificationRequired` when Cloudflare challenge is detected so the user can clear it in Kura's built-in `WebView` (`CookieManager`-backed), and marks extracted album photos `fetchViaBrowser = true` so images load through `WebViewCoilFetcherFactory` in the same browser session.
+
+## 8. CosplayTele (`cosplaytele.com`)
+- **Probed:** `https://cosplaytele.com/` and `https://cosplaytele.com/castorice-4/` (`HTTP 200`, no Cloudflare).
+- **List HTML:** `div.post-item` cards with `div.box-image a[href]` / `div.box-text a`, cover `div.box-image img[src]`, pagination via `/page/{n}/`.
+- **Detail HTML:** `div.entry-content img` (`wp-content/uploads/*.webp`, `HTTP 200` with no Referer required).
