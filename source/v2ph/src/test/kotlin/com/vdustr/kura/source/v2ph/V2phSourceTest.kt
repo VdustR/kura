@@ -15,6 +15,45 @@ import org.junit.Test
 
 class V2phSourceTest {
     @Test
+    fun `loads linked free pages in order and excludes VIP pages and recommendation covers`() = runTest {
+        val album = "https://www.v2ph.com/album/ax58xm4z.html"
+        val cover = "https://cdn.v2ph.com/cover.jpg"
+        val requests = mutableListOf<String>()
+        val fetcher = object : BrowserPageFetcher {
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                jkfImageCount: Int?,
+            ): BrowserPageResult {
+                requests.add(url)
+                val n = url.substringAfter("?page=")
+                return BrowserPageResult.Success(
+                    url,
+                    "",
+                    listOf("https://cdn.v2ph.com/$n.jpg", cover),
+                    listOf(
+                        BrowserLink("$album?page=5", "5"),
+                        BrowserLink("$album?page=7", "7"),
+                        BrowserLink("$album?page=6", "6 VIP"),
+                        BrowserLink("$album?page=6", "Next"),
+                        BrowserLink("https://www.v2ph.com/album/another.html", "Recommended", cover),
+                        BrowserLink("https://example.org/album/ax58xm4z.html?page=8", "8"),
+                    ),
+                )
+            }
+        }
+        val source = V2phSource(fetcher, DefaultMediaResolver())
+        val result = source.fetchPostDetail(PostSummary("ax58xm4z", SiteId.V2PH, "all", "Sample", "", "$album?page=5"))
+        assertEquals(listOf("$album?page=5", "$album?page=7"), requests)
+        assertEquals(
+            listOf("5.jpg", "7.jpg"),
+            (result as SourceResult.Success).data.mediaItems.map {
+                it.url.substringAfterLast('/')
+            },
+        )
+    }
+
+    @Test
     fun `fetchBoardPosts surfaces VerificationRequired on Cloudflare challenge`() = runTest {
         val fakeFetcher =
             object : BrowserPageFetcher {

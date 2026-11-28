@@ -116,7 +116,9 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                             settledRounds = 0
                                         }
                                         lastCount = count
-                                        val ready = gallery?.observe(images) ?: (count > 0 && settledRounds >= 1)
+                                        val ready = gallery?.observe(images) ?: (
+                                            count > 0 && settledRounds >= 1 && parsed.optBoolean("atEnd", true)
+                                            )
                                         if (gallery == null && !ready) {
                                             webView.evaluateJavascript("window.scrollBy(0, 800);", null)
                                         }
@@ -416,6 +418,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     }
                     return false;
                   };
+                  const album = location.hostname === 'www.v2ph.com' && location.pathname.startsWith('/album/');
                   const urls = [];
                   const seen = new Set();
                   const addCandidate = (raw, el, w, h) => {
@@ -425,6 +428,11 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     const lower = trimmed.toLowerCase();
                     if (blockedHints.some(h => lower.includes(h))) return;
                     if (isUiChrome(el)) return;
+                    if (album) {
+                      const a = el.closest('a[href]');
+                      if (a && new URL(a.href, location.href).pathname.startsWith('/album/') &&
+                          new URL(a.href, location.href).pathname !== location.pathname) return;
+                    }
                     const looksLikeContentCdn =
                       lower.includes('/attachment/') ||
                       lower.includes('mymyatt') ||
@@ -445,6 +453,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                   for (const img of imgs) {
                     const w = img.naturalWidth || 0;
                     const h = img.naturalHeight || 0;
+                    if (album && img.closest('[hidden], [aria-hidden="true"]')) continue;
                     const raw = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '';
                     addCandidate(raw, img, w, h);
                   }
@@ -460,24 +469,26 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                   const seenLinks = new Set();
                   const anchors = Array.from(document.querySelectorAll('a[href]'));
                   for (const a of anchors) {
-                    if (isUiChrome(a)) continue;
+                    if (isUiChrome(a) && !(album && a.pathname === location.pathname)) continue;
+                    if (album && (a.matches('[aria-disabled="true"]') || a.closest('.disabled'))) continue;
                     const href = (a.href || '').trim();
                     if (!href.startsWith('http://') && !href.startsWith('https://')) continue;
                     if (seenLinks.has(href)) continue;
                     const img = a.querySelector('img');
                     const imgSrc = img ? (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '').trim() : '';
                     const label = (a.innerText || (img ? img.getAttribute('alt') : '') || '').trim();
-                    if (!imgSrc && !label) continue;
+                    if (!imgSrc && !label && !(album && a.pathname === location.pathname)) continue;
                     seenLinks.add(href);
-                    links.push({ url: href, text: label.slice(0, 200), imageUrl: imgSrc });
+                    links.push({ url: href, text: (album ? [label, a.title, a.getAttribute("aria-label")].filter(Boolean).join(" ") : label).slice(0, 200), imageUrl: imgSrc });
                   }
                   return JSON.stringify({
                     url: location.href,
+                    atEnd: !album || window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
                     isChallenge: isChallenge,
                     requiresLogin: requiresLogin,
                     text: bodyText.slice(0, 2000),
                     images: urls,
-                    links: links.slice(0, 120)
+                    links: album ? links : links.slice(0, 120)
                   });
                 })();
                 """.trimIndent()

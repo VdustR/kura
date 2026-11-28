@@ -203,6 +203,17 @@ private fun VerificationScreen(
                         Text("完成驗證")
                     }
                 }
+                val context = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = {
+                    val uri = android.net.Uri.parse(currentUrl)
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            Toast.makeText(context, "找不到可開啟網頁的瀏覽器", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("用系統瀏覽器開啟") }
                 Text(
                     text = currentUrl,
                     style = MaterialTheme.typography.labelSmall,

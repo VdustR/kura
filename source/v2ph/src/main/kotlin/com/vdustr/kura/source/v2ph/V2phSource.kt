@@ -13,6 +13,8 @@ import com.vdustr.kura.source.api.BrowserPageResult
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class V2phSource(
     private val browserPageFetcher: BrowserPageFetcher,
@@ -78,63 +80,86 @@ class V2phSource(
         }
     }
 
-    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> =
-        when (val page = browserPageFetcher.extractRenderedPage(summary.url)) {
-            BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
-            is BrowserPageResult.VerificationRequired ->
-                SourceResult.Failure(
-                    FetchFailure.VerificationRequired(
-                        siteId = SiteId.V2PH,
-                        verificationUrl = summary.url,
-                        reason = page.reason,
-                    ),
-                )
-            is BrowserPageResult.Error ->
-                SourceResult.Failure(
-                    FetchFailure.NetworkError(page.message),
-                )
-            is BrowserPageResult.Success -> {
-                val mediaItems = mutableListOf<MediaItem>()
-                val seen = HashSet<String>()
-                for ((idx, rawUrl) in page.imageUrls.withIndex()) {
-                    val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
-                    if (seen.add(resolved.url)) {
-                        mediaItems.add(
-                            resolved.copy(
-                                id = "${summary.id}-${mediaItems.size}",
-                                fetchViaBrowser = true,
-                            ),
-                        )
+    private val origin = requireNotNull(baseUrl.toHttpUrlOrNull())
+
+    private fun ownsAlbum(url: HttpUrl): Boolean =
+        url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port &&
+            url.username.isEmpty() && url.password.isEmpty() && ALBUM_ID_REGEX.matches(url.encodedPath)
+
+    override fun canReuseDetail(summary: PostSummary, detail: PostDetail): Boolean = false
+
+    override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
+        val album = summary.url.toHttpUrlOrNull()?.takeIf(::ownsAlbum)
+            ?: return SourceResult.Failure(FetchFailure.ParseError("Invalid album URL"))
+        fun pageNumber(raw: String): Int? {
+            val link = raw.toHttpUrlOrNull() ?: return null
+            if (!ownsAlbum(link) ||
+                link.encodedPath != album.encodedPath ||
+                link.queryParameterNames.any { it != "page" }
+            ) {
+                return null
+            }
+            return if (link.query == null) 1 else link.queryParameter("page")?.toIntOrNull()?.takeIf { it > 0 }
+        }
+
+        val first =
+            pageNumber(summary.url) ?: return SourceResult.Failure(FetchFailure.ParseError("Invalid album page"))
+        val pending = sortedMapOf(first to summary.url)
+        val restricted = mutableSetOf<Int>()
+        val visited = mutableSetOf<Int>()
+        val images = sortedMapOf<Int, List<String>>()
+        var body = ""
+        while (pending.isNotEmpty() && visited.size < 500) {
+            val number = pending.firstKey()
+            val url = pending.remove(number) ?: continue
+            visited.add(number)
+            when (val page = browserPageFetcher.extractRenderedPage(url, maxWaitMs = 20_000L)) {
+                BrowserPageResult.Unavailable -> return SourceResult.Failure(FetchFailure.WebViewUnavailable)
+                is BrowserPageResult.Error -> return SourceResult.Failure(FetchFailure.NetworkError(page.message))
+                is BrowserPageResult.VerificationRequired -> {
+                    if (images.values.all { it.isEmpty() }) {
+                        return SourceResult.Failure(FetchFailure.VerificationRequired(siteId, url, page.reason))
                     }
+                    break
                 }
-                if (mediaItems.isEmpty()) {
-                    SourceResult.Failure(
-                        FetchFailure.VerificationRequired(
-                            siteId = SiteId.V2PH,
-                            verificationUrl = summary.url,
-                            reason = "v2ph 需要透過內建瀏覽器完成驗證後才能檢視圖片",
-                        ),
-                    )
-                } else {
-                    SourceResult.Success(
-                        PostDetail(
-                            summary =
-                            summary.copy(
-                                coverUrl = mediaItems.firstOrNull()?.url ?: summary.coverUrl,
-                                imageCountHint = mediaItems.size,
-                            ),
-                            bodyText = page.text,
-                            mediaItems = mediaItems,
-                        ),
-                    )
+                is BrowserPageResult.Success -> {
+                    if (pageNumber(page.finalUrl) != number) continue
+                    if (body.isBlank()) body = page.text
+                    val covers = page.links.filter { link ->
+                        val path = link.url.toHttpUrlOrNull()?.encodedPath
+                        path != null && ALBUM_ID_REGEX.matches(path) && pageNumber(link.url) == null
+                    }.mapNotNull { it.imageUrl }.toSet()
+                    images[number] = page.imageUrls.filterNot(covers::contains)
+                    for (link in page.links) {
+                        val target = pageNumber(link.url) ?: continue
+                        if (link.text.contains("VIP", ignoreCase = true)) {
+                            restricted.add(target)
+                            pending.remove(target)
+                        } else if (target !in visited && target !in restricted) {
+                            pending[target] = link.url
+                        }
+                    }
                 }
             }
         }
+        val seen = mutableSetOf<String>()
+        val media = mutableListOf<MediaItem>()
+        for (raw in images.values.flatten()) {
+            val item = mediaResolver.resolve(raw, media.size) ?: continue
+            if (seen.add(item.url)) media.add(item.copy(id = "${summary.id}-${media.size}", fetchViaBrowser = true))
+        }
+        if (media.isEmpty()) return SourceResult.Failure(FetchFailure.ParseError("此相簿沒有可讀取的圖片"))
+        return SourceResult.Success(
+            PostDetail(summary.copy(coverUrl = media.first().url, imageCountHint = media.size), body, media),
+        )
+    }
 
     internal fun parseAlbumLinks(links: List<BrowserLink>): List<PostSummary> {
         val grouped = LinkedHashMap<String, MutableList<BrowserLink>>()
         for (link in links) {
-            val match = ALBUM_ID_REGEX.find(link.url) ?: continue
+            val url = link.url.toHttpUrlOrNull() ?: continue
+            if (!ownsAlbum(url)) continue
+            val match = ALBUM_ID_REGEX.matchEntire(url.encodedPath) ?: continue
             val albumId = match.groupValues[1]
             grouped.getOrPut(albumId) { mutableListOf() }.add(link)
         }
@@ -158,6 +183,6 @@ class V2phSource(
     }
 
     private companion object {
-        val ALBUM_ID_REGEX = Regex("/album/([A-Za-z0-9]+)")
+        val ALBUM_ID_REGEX = Regex("/album/([A-Za-z0-9]+)(?:[.]html)?/?")
     }
 }

@@ -98,3 +98,16 @@ The public list for board 234 advertised 78 images and zero videos for thread 79
 - **Probed:** `https://www.pornpics.com/japanese/`, `?limit=20&offset=20`, and sample gallery (`HTTP 200`, no Cloudflare).
 - **List HTML / JSON:** Page 1 (`offset=0`) uses SSR `ul#tiles li a.rel-link[href*=/galleries/]` with `img[data-src]` / `img[src]` and `img[alt]`; subsequent pages (`offset > 0`) return JSON arrays via `/japanese/?limit=20&offset={offset}` (`g_url`, `desc`, `t_url_460`, `gid`).
 - **Detail HTML:** `a[href*="cdni.pornpics.com/1280/"]` full-res JPEGs (`HTTP 200` with no Referer required).
+
+### Reported album and Android TLS check (2026-11-28)
+
+The read-only probe returned HTTP 403 with `Cf-Mitigated: challenge` for
+`https://www.v2ph.com/album/ax58xm4z.html?page=5`. This identifies the
+album path and page parameter. The challenge did not expose gallery markup
+or authenticated pagination. Only follow links supplied by the rendered
+document, within the same album, and exclude linked recommendation covers.
+
+The CosplayTele Castorice article returned HTTP 200 and used cosplaytele.com
+for its images. OpenSSL verified the host's WE1 / GTS Root R4 chain on the
+test connection. The API 36 app displayed the board. A device reported a
+certificate-path validation failure; its peer chain remains unknown.
