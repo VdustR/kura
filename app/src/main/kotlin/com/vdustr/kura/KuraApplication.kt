@@ -27,6 +27,7 @@ import com.vdustr.kura.source.buondua.BuonduaSource
 import com.vdustr.kura.source.cosplaytele.CosplayTeleSource
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
+import com.vdustr.kura.source.elitebabes.EliteBabesSource
 import com.vdustr.kura.source.everia.EveriaSource
 import com.vdustr.kura.source.fourkhd.FourKhdSource
 import com.vdustr.kura.source.jkf.JkfSource
@@ -166,6 +167,12 @@ class KuraApplication :
             )
             register(
                 MissKonSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                EliteBabesSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),
