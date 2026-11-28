@@ -49,6 +49,28 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `a stalled or failed source releases the loading state and can retry`() = runTest {
+        val summary = PostSummary("album", SiteId.V2PH, "all", "Album", "", "https://www.v2ph.com/album/a")
+        var attempt = 0
+        val source = object : SiteSource by FakeReaderSiteSource(PostDetail(summary)) {
+            override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> = when (++attempt) {
+                1 -> kotlinx.coroutines.awaitCancellation()
+                2 -> throw IllegalStateException("Unexpected response")
+                else -> SourceResult.Success(PostDetail(summary))
+            }
+        }
+        val vm = ReaderViewModel(source, summary)
+        repeat(2) {
+            advanceUntilIdle()
+            assertEquals(false, vm.uiState.value.isLoading)
+            assertTrue(vm.uiState.value.failure is FetchFailure.NetworkError)
+            vm.loadDetail()
+        }
+        advanceUntilIdle()
+        assertEquals(PostDetail(summary), vm.uiState.value.detail)
+    }
+
+    @Test
     fun `reloading a vault entry retains its local detail`() = runTest {
         val summary = PostSummary("id", SiteId.PTT_BEAUTY, "Beauty", "Title", "", "/post")
         val local = PostDetail(summary, mediaItems = listOf(MediaItem("image", "file:///vault/image.jpg")))

@@ -12,6 +12,7 @@ enum class DownloadStatus {
     FAILED,
 }
 
+@kotlinx.serialization.Serializable
 @Entity(tableName = "bookmarks")
 data class BookmarkEntity(
     @PrimaryKey val postKey: String,
@@ -24,6 +25,7 @@ data class BookmarkEntity(
     val createdAtMs: Long,
 )
 
+@kotlinx.serialization.Serializable
 @Entity(tableName = "read_history")
 data class ReadHistoryEntity(
     @PrimaryKey val postKey: String,
@@ -35,6 +37,7 @@ data class ReadHistoryEntity(
     val readAtMs: Long,
 )
 
+@kotlinx.serialization.Serializable
 @Entity(tableName = "download_tasks")
 data class DownloadTaskEntity(
     @PrimaryKey val postKey: String,
@@ -52,6 +55,7 @@ data class DownloadTaskEntity(
     val coverFetchViaBrowser: Boolean? = null,
 )
 
+@kotlinx.serialization.Serializable
 @Entity(
     tableName = "download_items",
     indices = [Index(value = ["postKey"])],

@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -49,6 +50,7 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.1")
     implementation(project(":core:model"))
     implementation(project(":core:media-resolver"))
     implementation(project(":core:network"))
@@ -71,6 +73,7 @@ dependencies {
     implementation(project(":feature:reader"))
     implementation(project(":feature:vault"))
 
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

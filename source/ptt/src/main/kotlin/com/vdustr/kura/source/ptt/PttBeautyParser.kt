@@ -68,6 +68,26 @@ object PttBeautyParser {
 
         mainContent.select("div.article-metaline, div.article-metaline-right, div.push").remove()
 
+        var footer = false
+        for (node in mainContent.childNodes().toList()) {
+            if (footer) {
+                node.remove()
+            } else if (node is org.jsoup.nodes.TextNode) {
+                val text = node.wholeText
+                val separator = Regex("(?m)^\\h*--\\h*\\r?$").find(text)
+                if (separator != null) {
+                    node.text(text.substring(0, separator.range.first))
+                    footer = true
+                }
+            } else if (node is org.jsoup.nodes.Element &&
+                node.hasClass("f2") &&
+                node.text().startsWith("※ 發信站")
+            ) {
+                node.remove()
+                footer = true
+            }
+        }
+
         val candidateUrls = mutableListOf<String>()
         for (el in mainContent.select("a[href], img[src]")) {
             val rawUrl = when (el.tagName().lowercase()) {

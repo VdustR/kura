@@ -7,6 +7,7 @@ import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.loadWithin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +38,7 @@ class ReaderViewModel(
         if (initialDetail != null || _uiState.value.isLoading) return
         _uiState.update { it.copy(isLoading = true, failure = null) }
         viewModelScope.launch {
-            when (val result = siteSource.fetchPostDetail(summary)) {
+            when (val result = loadWithin(90_000L) { siteSource.fetchPostDetail(summary) }) {
                 is SourceResult.Success -> {
                     _uiState.update {
                         it.copy(

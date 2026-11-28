@@ -21,10 +21,10 @@ abstract class KuraDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
 
     companion object {
-        fun build(context: Context): KuraDatabase = Room.databaseBuilder(
+        fun build(context: Context, name: String = "kura.db"): KuraDatabase = Room.databaseBuilder(
             context.applicationContext,
             KuraDatabase::class.java,
-            "kura.db",
+            name,
         ).addMigrations(object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE download_tasks ADD COLUMN coverFetchViaBrowser INTEGER")

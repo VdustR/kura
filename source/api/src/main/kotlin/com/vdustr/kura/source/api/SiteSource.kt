@@ -26,3 +26,13 @@ interface SiteSource {
 
     suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail>
 }
+
+/** Bound one user operation and preserve cancellation when its screen or worker goes away. */
+suspend fun <T> loadWithin(timeoutMs: Long, load: suspend () -> SourceResult<T>): SourceResult<T> = try {
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { load() }
+        ?: SourceResult.Failure(FetchFailure.NetworkError("載入逾時，請稍後重試。"))
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    SourceResult.Failure(FetchFailure.NetworkError(failure.localizedMessage ?: "無法完成載入"))
+}

@@ -174,3 +174,14 @@ returned 403. In Chrome Stable it displayed 16 album cards and a link to
 the same directory with page=2. The China directory on page 2 included 16
 album cards among 22 cards; other cards linked to profiles. A directory's
 pager is independent of the home page and of every other directory.
+
+The public PTT Beauty board probe returned 20 links. In article
+M.1795785010.A.77E, a standalone double-hyphen line separated the body from
+the footer. Trim the DOM at that line or the station footer before collecting
+image URLs; push containers are separate nodes. Inline double hyphens remain prose.
+
+On 2026-11-28 the public HTTP probe for the supplied V2PH album, page 5,
+returned HTTP 403 with a Cloudflare challenge. It did not provide the daily
+quota message. In Chrome Stable the same album page displayed a sign-in form.
+Neither observation establishes quota exhaustion. An empty or unexpected album
+page offers inspection of that exact page in WebView, preserving earlier photos.

@@ -44,7 +44,8 @@ class CachingSiteSource(
         delegate.fetchBoardPosts(boardKey, cursor)
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
-        val key = "${summary.siteId.name}:${summary.boardKey}:${summary.id}"
+        val parserVersion = if (summary.siteId == SiteId.PTT_BEAUTY) "body-v2:" else ""
+        val key = "$parserVersion${summary.siteId.name}:${summary.boardKey}:${summary.id}"
         var owner = false
         val deferred: CompletableDeferred<SourceResult<PostDetail>> = mutex.withLock {
             detailCache[key]?.takeIf { delegate.canReuseDetail(summary, it) }?.let { cached ->
