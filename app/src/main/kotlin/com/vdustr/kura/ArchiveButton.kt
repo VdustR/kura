@@ -40,7 +40,7 @@ internal fun ArchiveButton(task: DownloadTaskEntity?, onPause: () -> Unit, onSta
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (active) {
-                if (task!!.totalCount > 0 && task.status == "DOWNLOADING") {
+                if (task!!.totalCount > 0 && (task.status == "DOWNLOADING" || task.completedCount > 0)) {
                     CircularProgressIndicator(
                         progress = { task.completedCount.toFloat() / task.totalCount },
                         modifier = Modifier.size(26.dp),

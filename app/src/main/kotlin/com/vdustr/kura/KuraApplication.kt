@@ -68,6 +68,7 @@ class KuraApplication :
         it.name == prefs.getString("prefetch_mode", null)
     } ?: NetworkPrefetchMode.ALWAYS
 
+    private val viewedOriginals = Channel<String>(Channel.BUFFERED)
     private val cacheLimits = Channel<Int>(Channel.CONFLATED)
     private val imageCache by lazy {
         AdjustableImageCache(cacheDir.resolve("kura_image_cache").toOkioPath(), cacheLimitMiB * 1024L * 1024)
@@ -75,6 +76,18 @@ class KuraApplication :
 
     override fun onCreate() {
         super.onCreate()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            for (url in viewedOriginals) {
+                try {
+                    database.downloadDao().outstandingForOriginal(url).forEach { promoteCachedItem(it) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // The durable worker still owns recovery if this opportunistic copy fails.
+                    android.util.Log.w("KuraArchive", "Could not promote a viewed original", failure)
+                }
+            }
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             for (limit in cacheLimits) imageCache.enforceLimit(limit * 1024L * 1024)
         }
@@ -203,7 +216,12 @@ class KuraApplication :
                         val data = chain.request.data
                         val source = (data as? BrowserImageRequest)?.refererUrl
                             ?: chain.request.httpHeaders[RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN]
-                        if (source == null) chain.proceed() else transfers.run(source) { chain.proceed() }
+                        val result = if (source == null) chain.proceed() else transfers.run(source) { chain.proceed() }
+                        val url = chain.request.diskCacheKey
+                        if (url != null && result is coil3.request.SuccessResult) {
+                            viewedOriginals.send(url)
+                        }
+                        result
                     },
                 )
                 add(WebViewCoilFetcherFactory(webViewBrowserFetcher))
@@ -227,7 +245,7 @@ class KuraApplication :
         )
     }
 
-    override suspend fun prepareArchive(task: DownloadTaskEntity) {
+    override suspend fun prepareArchive(task: DownloadTaskEntity): Boolean {
         val site = SiteId.valueOf(task.siteId)
         val summary = com.vdustr.kura.core.model.PostSummary(
             task.postId,
@@ -242,30 +260,67 @@ class KuraApplication :
         val result = com.vdustr.kura.source.api.loadWithin(90_000L) {
             siteSources.getValue(site).fetchPostDetail(summary)
         }
-        require(result is com.vdustr.kura.source.api.SourceResult.Success && result.data.mediaItems.isNotEmpty())
+        if (result !is com.vdustr.kura.source.api.SourceResult.Success || result.data.mediaItems.isEmpty()) return false
         postDownloadManager.prepareIfActive(result.data)
+        return true
+    }
+
+    suspend fun useReaderDetailForArchive(detail: com.vdustr.kura.core.model.PostDetail) = withContext(Dispatchers.IO) {
+        postDownloadManager.prepareIfActive(detail)
+        val key = PostDownloadManager.postKey(detail.summary.siteId, detail.summary.id)
+        for (item in database.downloadDao().getItemsForTask(key)) {
+            if (item.status != "COMPLETED") {
+                try {
+                    promoteCachedItem(item)
+                } catch (failure: IOException) {
+                    android.util.Log.w("KuraArchive", "Could not copy cached original", failure)
+                }
+            }
+        }
     }
 
     override suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File =
         withOriginal(task.sourceUrl, item.url, item.refererPolicy, item.fetchViaBrowser) { input, mime ->
-            val extension = when (mime?.substringBefore(';')?.lowercase()) {
-                "image/png" -> "png"
-                "image/webp" -> "webp"
-                "image/gif" -> "gif"
-                "video/mp4" -> "mp4"
-                else -> android.net.Uri.parse(item.url).lastPathSegment
-                    ?.substringAfterLast('.')?.lowercase()
-                    ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif", "mp4", "avif") } ?: "jpg"
-            }
-            vaultStorage.writeMediaAtomically(
-                SiteId.valueOf(task.siteId),
-                task.postId,
-                item.itemIndex,
-                item.mediaId,
-                extension,
-                input,
-            )
+            writeOriginal(task, item, input, mime)
         }
+
+    override suspend fun promoteCachedItem(item: DownloadItemEntity) {
+        postDownloadManager.promoteIfPending(item) { task ->
+            val site = SiteId.valueOf(task.siteId)
+            vaultStorage.findLocalMediaFile(
+                site,
+                task.postId,
+                item.mediaId,
+            ) ?: imageCache.openSnapshot(item.url)?.use { snapshot ->
+                imageCache.fileSystem.read(snapshot.data) { writeOriginal(task, item, inputStream(), null) }
+            }
+        }
+    }
+
+    private fun writeOriginal(
+        task: DownloadTaskEntity,
+        item: DownloadItemEntity,
+        input: java.io.InputStream,
+        mime: String?,
+    ): File {
+        val extension = when (mime?.substringBefore(';')?.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "video/mp4" -> "mp4"
+            else -> android.net.Uri.parse(item.url).lastPathSegment
+                ?.substringAfterLast('.')?.lowercase()
+                ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif", "mp4", "avif") } ?: "jpg"
+        }
+        return vaultStorage.writeMediaAtomically(
+            SiteId.valueOf(task.siteId),
+            task.postId,
+            item.itemIndex,
+            item.mediaId,
+            extension,
+            input,
+        )
+    }
 
     suspend fun copyOriginal(
         summary: com.vdustr.kura.core.model.PostSummary,

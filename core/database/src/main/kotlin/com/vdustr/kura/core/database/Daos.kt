@@ -73,6 +73,39 @@ interface DownloadDao {
     )
     suspend fun updateItemStatus(itemKey: String, status: String, localFileName: String?, errorMessage: String?)
 
+    @Query(
+        "SELECT i.* FROM download_tasks t JOIN download_items i ON i.postKey = t.postKey " +
+            "WHERE t.status IN ('QUEUED','DOWNLOADING') AND i.status != 'COMPLETED' AND i.url = :url",
+    )
+    suspend fun outstandingForOriginal(url: String): List<DownloadItemEntity>
+
+    @Query("SELECT COUNT(*) FROM download_items WHERE postKey = :key AND status = 'COMPLETED'")
+    suspend fun savedCount(key: String): Int
+
+    @androidx.room.Transaction
+    suspend fun recordSaved(item: DownloadItemEntity, fileName: String) {
+        val task = getTask(item.postKey) ?: return
+        if (task.status !in setOf("QUEUED", "DOWNLOADING")) return
+        updateItemStatus(item.itemKey, "COMPLETED", fileName, null)
+        val count = savedCount(item.postKey)
+        updateProgress(item.postKey, count, task.status, System.currentTimeMillis())
+    }
+
+    @Query("UPDATE download_tasks SET status = :status WHERE postKey = :key AND status IN ('QUEUED','DOWNLOADING')")
+    suspend fun setActiveStatus(key: String, status: String): Int
+
+    @androidx.room.Transaction
+    suspend fun finishAttempt(key: String) {
+        val task = getTask(key) ?: return
+        val count = savedCount(key)
+        val status = when {
+            count == 0 -> "FAILED"
+            count == task.totalCount -> "COMPLETED"
+            else -> "PARTIAL_FAILED"
+        }
+        updateProgress(key, count, status, System.currentTimeMillis())
+    }
+
     @Query("DELETE FROM download_items WHERE postKey = :postKey")
     suspend fun deleteItemsForTask(postKey: String)
 

@@ -158,7 +158,7 @@ fun VaultScreen(
                         scope.launch { viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost) }
                     }) {
                         val status = when (task.status) {
-                            DownloadStatus.DOWNLOADING.name -> "下載中"
+                            DownloadStatus.DOWNLOADING.name -> if (task.totalCount == 0) "正在取得圖片清單" else "下載中"
                             DownloadStatus.COMPLETED.name -> "已下載"
                             DownloadStatus.PAUSED.name -> "已暫停"
                             DownloadStatus.FAILED.name -> "失敗"
@@ -175,6 +175,7 @@ fun VaultScreen(
                         val label = when {
                             progress != null -> "匯出中 $done/$total"
                             completed -> post.siteId.displayName
+                            total == 0 -> status
                             else -> "$status $done/$total"
                         }
                         Row(
