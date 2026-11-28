@@ -24,5 +24,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+          problem-matcher: true
       - name: Check formatting, analyze Android modules, build, and test
         run: ./gradlew spotlessCheck lintDebug assembleDebug test
