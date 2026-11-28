@@ -41,6 +41,7 @@ class FeedViewModel(
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
+    private val consumedCursors = mutableSetOf<String>()
     private var boardJob: Job? = null
     private var pendingEnrichJob: Job? = null
 
@@ -67,6 +68,7 @@ class FeedViewModel(
                 isLoadingInitial = !refreshing,
                 isRefreshing = refreshing,
                 isLoadingMore = false,
+                appendFailed = false,
                 enrichingIds = emptySet(),
                 enrichedIds = emptySet(),
                 failure = null,
@@ -77,9 +79,10 @@ class FeedViewModel(
             ensureActive()
             _uiState.update { current ->
                 val loaded = current.copy(isLoadingInitial = false, isRefreshing = false)
+                if (result is SourceResult.Success) consumedCursors.clear()
                 when (result) {
                     is SourceResult.Success -> loaded.copy(
-                        posts = result.data.items,
+                        posts = result.data.items.distinctBy { it.id },
                         nextCursor = result.data.nextCursor,
                     )
                     is SourceResult.Failure -> loaded.copy(failure = result.error)
@@ -95,22 +98,27 @@ class FeedViewModel(
         val cursor = state.nextCursor ?: return
         if (state.isLoadingMore || state.isLoadingInitial || state.isRefreshing) return
 
-        _uiState.update { it.copy(isLoadingMore = true) }
+        _uiState.update { it.copy(isLoadingMore = true, failure = null, appendFailed = false) }
         boardJob = viewModelScope.launch {
             val result = source.fetchBoardPosts(boardKey, cursor)
             ensureActive()
             _uiState.update { current ->
                 when (result) {
                     is SourceResult.Success -> {
+                        consumedCursors.add(cursor)
                         val existingIds = current.posts.mapTo(HashSet()) { it.id }
                         current.copy(
                             posts = current.posts + result.data.items.filter { existingIds.add(it.id) },
-                            nextCursor = result.data.nextCursor,
+                            nextCursor = result.data.nextCursor?.takeUnless(consumedCursors::contains),
                             isLoadingMore = false,
                             failure = null,
                         )
                     }
-                    is SourceResult.Failure -> current.copy(isLoadingMore = false, failure = result.error)
+                    is SourceResult.Failure -> current.copy(
+                        isLoadingMore = false,
+                        failure = result.error,
+                        appendFailed = true,
+                    )
                 }
             }
         }
@@ -224,6 +232,7 @@ class FeedViewModel(
 
     fun selectSite(siteId: SiteId) {
         if (siteId == _uiState.value.selectedSite || !sources.containsKey(siteId)) return
+        consumedCursors.clear()
         cancelAllEnrichments()
         _uiState.update {
             it.copy(

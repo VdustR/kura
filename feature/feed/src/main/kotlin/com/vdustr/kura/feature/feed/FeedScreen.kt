@@ -141,8 +141,14 @@ fun FeedScreen(
         }
     }
 
-    LaunchedEffect(shouldLoadMore, uiState.nextCursor) {
-        if (shouldLoadMore && uiState.nextCursor != null) {
+    LaunchedEffect(
+        shouldLoadMore,
+        uiState.nextCursor,
+        uiState.selectedSite,
+        uiState.isRefreshing,
+        uiState.isLoadingInitial,
+    ) {
+        if ((shouldLoadMore || uiState.posts.isEmpty()) && uiState.nextCursor != null && uiState.failure == null) {
             viewModel.loadMore()
         }
     }
@@ -241,7 +247,7 @@ fun FeedScreen(
             } else if (failure != null && uiState.posts.isNotEmpty()) {
                 InlineErrorBanner(
                     failure = failure,
-                    onRetry = { viewModel.refresh() },
+                    onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.refresh() },
                 )
             }
 
@@ -257,7 +263,7 @@ fun FeedScreen(
                 failure != null && failure !is FetchFailure.VerificationRequired && uiState.posts.isEmpty() -> {
                     EmptyErrorState(
                         failure = failure,
-                        onRetry = { viewModel.loadInitial() },
+                        onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.loadInitial() },
                     )
                 }
                 else -> {

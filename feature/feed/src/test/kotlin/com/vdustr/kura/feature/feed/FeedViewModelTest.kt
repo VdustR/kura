@@ -118,6 +118,33 @@ class FeedViewModelTest {
     }
 
     @Test
+    fun `append retries the failed cursor and stops when the site returns an earlier cursor`() = runTest {
+        val requests = mutableListOf<String?>()
+        val source = object : SiteSource by FakeFeedSiteSource(emptyMap()) {
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                requests.add(cursor)
+                if (cursor == "B" && requests.count { it == "B" } == 1) {
+                    return SourceResult.Failure(FetchFailure.NetworkError("offline"))
+                }
+                val next = if (cursor == "A") "B" else "A"
+                return SourceResult.Success(PostPage(emptyList(), next))
+            }
+        }
+        val vm = FeedViewModel(source)
+        advanceUntilIdle()
+        repeat(2) {
+            vm.loadMore()
+            advanceUntilIdle()
+        }
+        assertTrue(vm.uiState.value.appendFailed)
+        assertEquals("B", vm.uiState.value.nextCursor)
+        vm.loadMore()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.nextCursor)
+        assertEquals(listOf(null, "A", "B", "B"), requests)
+    }
+
+    @Test
     fun `loads initial page and appends deduplicated next page`() = runTest {
         val p1 = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Post 1", "a", "https://ptt.cc/1")
         val p2 = PostSummary("2", SiteId.PTT_BEAUTY, "Beauty", "Post 2", "b", "https://ptt.cc/2")

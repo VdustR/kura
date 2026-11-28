@@ -111,7 +111,11 @@ class MainActivity : ComponentActivity() {
                     if (completed) {
                         when (currentScreen) {
                             is AppScreen.Reader -> activeReaderVm?.loadDetail()
-                            is AppScreen.Feed -> feedViewModel.refresh()
+                            is AppScreen.Feed -> if (feedViewModel.uiState.value.appendFailed) {
+                                feedViewModel.loadMore()
+                            } else {
+                                feedViewModel.refresh()
+                            }
                             is AppScreen.Vault -> Unit
                         }
                     }

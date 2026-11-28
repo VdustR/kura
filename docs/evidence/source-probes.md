@@ -142,3 +142,21 @@ Keep each source's URL and transport when a listing already supplied a cover.
 Each of the 24 V2PH home album cover links was inside a .card with its own
 .album-photos .badge containing a decimal count followed by P. This count
 can be displayed alongside its cover without opening any album.
+
+### Board pagination (2026-11-28)
+
+The HTTP probe returned 200 for page 2 on Everia, 4KHD, MissKon, CosplayTele
+and EliteBabes, Buondua at start 20, PornPics at offset 20 (JSON array), and
+JKF board 234 at offset 10 (JSON object). Dcard returned 403 before pagination.
+V2PH also returned 403 to the plain probe. In Chrome Stable, the rendered home
+navigation exposed six country directories. The China directory linked to page
+2, which contained 22 cards and linked onward to page 3. Album cards group a
+media-cover link and a separate title link to the same album. Directory links
+and page links are in navigation outside those cards. The home page exposes
+24 albums without a global next-page link. Keep the home feed terminal. The regional directories are separate lists.
+
+On 4KHD, a successful HTTP status alone does not establish the list cursor.
+The home WordPress query block linked to `?query-3-page=2`. Its first article
+differed from the home page, and its numbered pager included
+`?query-3-page=3&cst`. The previous adapter looked for a path marker absent
+from the home pager.
