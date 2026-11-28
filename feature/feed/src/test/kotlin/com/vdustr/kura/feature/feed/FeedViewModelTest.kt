@@ -9,8 +9,10 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -19,6 +21,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +133,56 @@ class FeedViewModelTest {
         val vm = FeedViewModel(source)
         advanceUntilIdle()
         assertTrue(vm.uiState.value.failure is FetchFailure.VerificationRequired)
+    }
+
+    @Test
+    fun `a slow previous site cannot replace the selected board with an error`() = runTest {
+        val response = CompletableDeferred<Unit>()
+        val quick = FakeFeedSiteSource(mapOf(null to SourceResult.Success(PostPage(emptyList(), "next"))))
+        val slow = object : SiteSource by quick {
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                withContext(NonCancellable) { response.await() }
+                return SourceResult.Failure(FetchFailure.NetworkError("previous site failed"))
+            }
+        }
+        val vm = FeedViewModel(mapOf(SiteId.PTT_BEAUTY to slow, SiteId.EVERIA to quick))
+        runCurrent()
+        vm.selectSite(SiteId.EVERIA)
+        runCurrent()
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.failure)
+        assertEquals("next", vm.uiState.value.nextCursor)
+    }
+
+    @Test
+    fun `refresh supersedes an older pagination request on the same site`() = runTest {
+        val response = CompletableDeferred<Unit>()
+        val first = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "First", "author", "/1")
+        val refreshed = first.copy(id = "2")
+        val stale = first.copy(id = "3")
+        var firstPageCalls = 0
+        val source = object : SiteSource by FakeFeedSiteSource(emptyMap()) {
+            override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
+                if (cursor == null) {
+                    val post = if (firstPageCalls++ == 0) first else refreshed
+                    return SourceResult.Success(PostPage(listOf(post), "next"))
+                }
+                withContext(NonCancellable) { response.await() }
+                return SourceResult.Success(PostPage(listOf(stale), null))
+            }
+        }
+        val vm = FeedViewModel(source)
+        runCurrent()
+        vm.loadMore()
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(refreshed), vm.uiState.value.posts)
+        assertFalse(vm.uiState.value.isLoadingMore)
+        assertEquals("next", vm.uiState.value.nextCursor)
     }
 
     @Test

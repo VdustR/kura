@@ -6,9 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,7 @@ class FeedViewModel(
 
     private val enrichmentSemaphore = Semaphore(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
+    private var boardJob: Job? = null
     private var pendingEnrichJob: Job? = null
 
     private fun activeSource(): SiteSource? = sources[_uiState.value.selectedSite]
@@ -49,77 +51,38 @@ class FeedViewModel(
         loadInitial()
     }
 
-    fun loadInitial() {
-        val source = activeSource() ?: return
-        val boardKey = activeBoardKey()
-        if (_uiState.value.isLoadingInitial) return
-        cancelAllEnrichments()
-        _uiState.update {
-            it.copy(
-                isLoadingInitial = true,
-                enrichingIds = emptySet(),
-                enrichedIds = emptySet(),
-                failure = null,
-            )
-        }
-        viewModelScope.launch {
-            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
-                is SourceResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            posts = result.data.items,
-                            nextCursor = result.data.nextCursor,
-                            isLoadingInitial = false,
-                            isRefreshing = false,
-                            failure = null,
-                        )
-                    }
-                }
-                is SourceResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingInitial = false,
-                            isRefreshing = false,
-                            failure = result.error,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    fun loadInitial() = loadFirstPage(refreshing = false)
 
-    fun refresh() {
+    fun refresh() = loadFirstPage(refreshing = true)
+
+    private fun loadFirstPage(refreshing: Boolean) {
+        val state = _uiState.value
+        if (state.isLoadingInitial || state.isRefreshing) return
         val source = activeSource() ?: return
         val boardKey = activeBoardKey()
-        if (_uiState.value.isRefreshing || _uiState.value.isLoadingInitial) return
+        boardJob?.cancel()
         cancelAllEnrichments()
         _uiState.update {
             it.copy(
-                isRefreshing = true,
+                isLoadingInitial = !refreshing,
+                isRefreshing = refreshing,
+                isLoadingMore = false,
                 enrichingIds = emptySet(),
                 enrichedIds = emptySet(),
                 failure = null,
             )
         }
-        viewModelScope.launch {
-            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = null)) {
-                is SourceResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            posts = result.data.items,
-                            nextCursor = result.data.nextCursor,
-                            isRefreshing = false,
-                            failure = null,
-                        )
-                    }
-                }
-                is SourceResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            isRefreshing = false,
-                            failure = result.error,
-                        )
-                    }
+        boardJob = viewModelScope.launch {
+            val result = source.fetchBoardPosts(boardKey, null)
+            ensureActive()
+            _uiState.update { current ->
+                val loaded = current.copy(isLoadingInitial = false, isRefreshing = false)
+                when (result) {
+                    is SourceResult.Success -> loaded.copy(
+                        posts = result.data.items,
+                        nextCursor = result.data.nextCursor,
+                    )
+                    is SourceResult.Failure -> loaded.copy(failure = result.error)
                 }
             }
         }
@@ -133,26 +96,21 @@ class FeedViewModel(
         if (state.isLoadingMore || state.isLoadingInitial || state.isRefreshing) return
 
         _uiState.update { it.copy(isLoadingMore = true) }
-        viewModelScope.launch {
-            when (val result = source.fetchBoardPosts(boardKey = boardKey, cursor = cursor)) {
-                is SourceResult.Success -> {
-                    _uiState.update { current ->
+        boardJob = viewModelScope.launch {
+            val result = source.fetchBoardPosts(boardKey, cursor)
+            ensureActive()
+            _uiState.update { current ->
+                when (result) {
+                    is SourceResult.Success -> {
                         val existingIds = current.posts.mapTo(HashSet()) { it.id }
-                        val merged = current.posts + result.data.items.filter { it.id !in existingIds }
                         current.copy(
-                            posts = merged,
+                            posts = current.posts + result.data.items.filter { existingIds.add(it.id) },
                             nextCursor = result.data.nextCursor,
                             isLoadingMore = false,
+                            failure = null,
                         )
                     }
-                }
-                is SourceResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingMore = false,
-                            failure = result.error,
-                        )
-                    }
+                    is SourceResult.Failure -> current.copy(isLoadingMore = false, failure = result.error)
                 }
             }
         }
@@ -207,11 +165,12 @@ class FeedViewModel(
 
             for (post in candidates) {
                 val source = activeSource() ?: break
-                val job = viewModelScope.launch {
+                val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
                         val result = enrichmentSemaphore.withPermit {
                             source.fetchPostDetail(post)
                         }
+                        ensureActive()
                         when (result) {
                             is SourceResult.Success -> {
                                 val detail = result.data
@@ -244,15 +203,14 @@ class FeedViewModel(
                                 }
                             }
                         }
-                    } catch (_: CancellationException) {
-                        _uiState.update { current ->
-                            current.copy(enrichingIds = current.enrichingIds - post.id)
-                        }
                     } finally {
-                        enrichmentJobs.remove(post.id)
+                        if (enrichmentJobs.remove(post.id, coroutineContext[Job])) {
+                            _uiState.update { it.copy(enrichingIds = it.enrichingIds - post.id) }
+                        }
                     }
                 }
                 enrichmentJobs[post.id] = job
+                job.start()
             }
         }
     }
