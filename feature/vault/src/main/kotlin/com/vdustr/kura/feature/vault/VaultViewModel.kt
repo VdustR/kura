@@ -10,7 +10,6 @@ import com.vdustr.kura.core.download.VaultStorage
 import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
-import com.vdustr.kura.core.model.RefererPolicy
 import com.vdustr.kura.core.model.SiteId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,14 +42,8 @@ class VaultViewModel(
 
     suspend fun loadOfflineDetail(task: DownloadTaskEntity): PostDetail? {
         val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return null
-        val items = downloadDao.getItemsForTask(task.postKey)
-        val mediaItems = items.map { item ->
-            MediaItem(
-                id = item.mediaId,
-                url = item.url,
-                refererPolicy = runCatching { RefererPolicy.valueOf(item.refererPolicy) }
-                    .getOrDefault(RefererPolicy.NONE),
-            )
+        val mediaItems = archivedFiles(task, siteId).map { (id, file) ->
+            MediaItem(id = id, url = file.toURI().toASCIIString())
         }
         return PostDetail(
             summary = PostSummary(
@@ -60,18 +53,25 @@ class VaultViewModel(
                 title = task.title,
                 author = "",
                 url = task.sourceUrl,
-                coverUrl = task.coverUrl,
-                imageCountHint = task.totalCount,
+                coverUrl = mediaItems.firstOrNull()?.url,
+                imageCountHint = mediaItems.size,
             ),
             mediaItems = mediaItems,
         )
     }
 
-    suspend fun getLocalFiles(task: DownloadTaskEntity): List<File> = withContext(Dispatchers.IO) {
-        val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return@withContext emptyList()
-        val filesByName = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
-        downloadDao.getItemsForTask(task.postKey).mapNotNull { item -> filesByName[item.localFileName] }
+    suspend fun getLocalFiles(task: DownloadTaskEntity): List<File> {
+        val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return emptyList()
+        return archivedFiles(task, siteId).map { it.second }
     }
+
+    private suspend fun archivedFiles(task: DownloadTaskEntity, siteId: SiteId): List<Pair<String, File>> =
+        withContext(Dispatchers.IO) {
+            val filesByName = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
+            downloadDao.getItemsForTask(task.postKey).mapNotNull { item ->
+                filesByName[item.localFileName]?.let { item.mediaId to it }
+            }
+        }
 
     companion object {
         fun factory(

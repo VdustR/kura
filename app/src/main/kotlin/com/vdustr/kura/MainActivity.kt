@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
@@ -159,9 +162,17 @@ class MainActivity : ComponentActivity() {
                         }
                         BackHandler(onBack = backAction)
 
-                        val readerSource = siteSources[screen.summary.siteId] ?: siteSources.values.first()
+                        val readerOwner = remember(screen) {
+                            object : ViewModelStoreOwner {
+                                override val viewModelStore = ViewModelStore()
+                            }
+                        }
+                        DisposableEffect(readerOwner) {
+                            onDispose { readerOwner.viewModelStore.clear() }
+                        }
+                        val readerSource = siteSources.getValue(screen.summary.siteId)
                         val readerViewModel: ReaderViewModel = viewModel(
-                            key = "reader-${screen.summary.id}-${screen.offlineDetail != null}",
+                            viewModelStoreOwner = readerOwner,
                             factory = ReaderViewModel.factory(
                                 siteSource = readerSource,
                                 summary = screen.summary,
