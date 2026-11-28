@@ -45,6 +45,7 @@ class DcardSexSource(
                         onFailure = { SourceResult.Failure(FetchFailure.ParseError(it.message ?: "Parse error")) },
                     )
             }
+            WebViewFetchResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
             is WebViewFetchResult.VerificationRequired -> SourceResult.Failure(
                 FetchFailure.VerificationRequired(
                     siteId = siteId,
@@ -73,6 +74,7 @@ class DcardSexSource(
                         onFailure = { SourceResult.Failure(FetchFailure.ParseError(it.message ?: "Parse error")) },
                     )
             }
+            WebViewFetchResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
             is WebViewFetchResult.VerificationRequired -> SourceResult.Failure(
                 FetchFailure.VerificationRequired(
                     siteId = siteId,

@@ -12,19 +12,18 @@ interface CookieStore {
     fun flush()
 }
 
-class AndroidCookieStore(private val cookieManager: CookieManager = CookieManager.getInstance()) : CookieStore {
+class AndroidCookieStore : CookieStore {
+    private val sharedManager by lazy { CookieManager.getInstance().apply { setAcceptCookie(true) } }
+    private val manager: CookieManager?
+        get() = if (hasSystemWebView()) sharedManager else null
 
-    init {
-        cookieManager.setAcceptCookie(true)
-    }
-
-    override fun getCookie(url: String): String? = cookieManager.getCookie(url)
+    override fun getCookie(url: String): String? = manager?.getCookie(url)
 
     override fun setCookie(url: String, cookie: String) {
-        cookieManager.setCookie(url, cookie)
+        manager?.setCookie(url, cookie)
     }
 
     override fun flush() {
-        cookieManager.flush()
+        manager?.flush()
     }
 }

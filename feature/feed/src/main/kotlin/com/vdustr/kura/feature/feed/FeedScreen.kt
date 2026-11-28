@@ -607,6 +607,7 @@ private fun VerificationBanner(failure: FetchFailure.VerificationRequired, onVer
 @Composable
 private fun InlineErrorBanner(failure: FetchFailure, onRetry: () -> Unit) {
     val msg = when (failure) {
+        FetchFailure.WebViewUnavailable -> FetchFailure.WebViewUnavailable.MESSAGE
         is FetchFailure.HttpError -> "HTTP ${failure.statusCode}: ${failure.message}"
         is FetchFailure.NetworkError -> "網路連線失敗：${failure.message}"
         is FetchFailure.ParseError -> "解析失敗：${failure.message}"
@@ -635,6 +636,7 @@ private fun InlineErrorBanner(failure: FetchFailure, onRetry: () -> Unit) {
 @Composable
 private fun EmptyErrorState(failure: FetchFailure, onRetry: () -> Unit) {
     val msg = when (failure) {
+        FetchFailure.WebViewUnavailable -> FetchFailure.WebViewUnavailable.MESSAGE
         is FetchFailure.HttpError -> "HTTP ${failure.statusCode}: ${failure.message}"
         is FetchFailure.NetworkError -> "網路連線失敗：${failure.message}"
         is FetchFailure.ParseError -> "解析失敗：${failure.message}"

@@ -76,6 +76,10 @@ data class PostDetail(
 
 /** Explicit typed failures surfaced to UI without hiding verification gates. */
 sealed interface FetchFailure {
+    data object WebViewUnavailable : FetchFailure {
+        const val MESSAGE = "請安裝或啟用系統 WebView，再重試此操作。"
+    }
+
     data class VerificationRequired(val siteId: SiteId, val verificationUrl: String, val reason: String) : FetchFailure
 
     data class HttpError(val statusCode: Int, val message: String) : FetchFailure
