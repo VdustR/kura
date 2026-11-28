@@ -19,4 +19,4 @@ Run Android Lint from the root to include library manifests. To trace WebView ex
 
 ## Product boundaries
 
-The current app has no standalone settings module. Network prefetch policies exist in core. Cache size is set at construction. Room defines bookmark and history tables, but the app has no bookmark or history screen. Baseline profiles, Hilt and Paging 3 are not part of the current build.
+The current app has no standalone settings module. Network prefetch policies exist in core. Cache size is set at construction. Room defines bookmark and history tables, but the app has no bookmark or history screen. The repository has no app-specific baseline profile generator. Release builds can package profiles supplied by dependencies. The app uses manual dependency wiring and source-specific pagination.
