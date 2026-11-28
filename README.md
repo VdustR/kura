@@ -1,6 +1,6 @@
 # Kura
 
-An Android reader.
+Kura is an Android image reader with multi-site feeds, a fullscreen viewer, and an app-private offline vault.
 
 ## Development
 
@@ -14,9 +14,12 @@ An Android reader.
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-./gradlew assembleDebug testDebugUnitTest
-./gradlew spotlessCheck
+./gradlew spotlessCheck lintDebug assembleDebug test
 ```
+
+Run the commands from the repository root. The `test` task includes Android unit tests and the JVM tests for source adapters.
+
+Android Lint writes a report for each Android module under its `build/reports/lint-results-debug.html`. Pull requests run the same checks on Linux with JDK 21.
 
 ## License
 
