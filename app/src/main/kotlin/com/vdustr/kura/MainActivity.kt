@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
                 val feedUiState by feedViewModel.uiState.collectAsState()
                 val feedGridStates = remember { mutableMapOf<SiteId, LazyGridState>() }
                 var pttMinPushCount by remember { mutableIntStateOf(app.pttMinPushCount) }
+                var viewerReverseHorizontal by remember { mutableStateOf(app.viewerReverseHorizontal) }
 
                 val verificationLauncher = rememberLauncherForActivityResult(
                     contract = WebViewVerificationContract(),
@@ -165,6 +166,12 @@ class MainActivity : ComponentActivity() {
                             smartPrefetcher = app.smartPrefetcher,
                             vaultMediaLocator = app.vaultStorage,
                             isOfflineVault = screen.offlineDetail != null,
+                            isReverseHorizontal = viewerReverseHorizontal,
+                            onToggleReverseHorizontal = {
+                                val next = !viewerReverseHorizontal
+                                viewerReverseHorizontal = next
+                                app.viewerReverseHorizontal = next
+                            },
                             onArchivePost = { detail ->
                                 scope.launch {
                                     app.postDownloadManager.enqueuePostDownload(detail)

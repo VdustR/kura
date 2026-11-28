@@ -1,6 +1,10 @@
 package com.vdustr.kura.feature.reader
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -11,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -46,16 +52,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +83,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +111,7 @@ import com.vdustr.kura.core.network.RefererPolicyInterceptor
 import com.vdustr.kura.core.prefetch.NoOpVaultMediaLocator
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.core.prefetch.VaultMediaLocator
+import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
@@ -119,8 +131,11 @@ fun ReaderScreen(
     vaultMediaLocator: VaultMediaLocator = NoOpVaultMediaLocator,
     isOfflineVault: Boolean = false,
     onArchivePost: ((PostDetail) -> Unit)? = null,
+    isReverseHorizontal: Boolean = false,
+    onToggleReverseHorizontal: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
     val waterfallListState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val mediaItems = uiState.detail?.mediaItems.orEmpty()
@@ -221,6 +236,16 @@ fun ReaderScreen(
                                     } else {
                                         "切換為瀑布流"
                                     },
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    copyUrlToClipboard(context, uiState.summary.url)
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "複製原始網址",
                                 )
                             }
                             IconButton(
@@ -334,10 +359,13 @@ fun ReaderScreen(
                 sourceUrl = uiState.summary.url,
                 retryNonces = uiState.retryNonces,
                 vaultMediaLocator = vaultMediaLocator,
+                isReverseHorizontal = isReverseHorizontal,
+                onToggleReverseHorizontal = onToggleReverseHorizontal,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = viewerVisibilityScope,
                 onPageChanged = { viewModel.onViewerPageChanged(it) },
                 onRetryItem = { viewModel.retryMediaItem(it) },
+                onCopyUrl = { copyUrlToClipboard(context, uiState.summary.url) },
                 onOpenInWebView = {
                     onOpenInWebView(
                         uiState.summary.url,
@@ -543,19 +571,27 @@ private fun FullscreenMediaViewer(
     sourceUrl: String,
     retryNonces: Map<String, Int>,
     vaultMediaLocator: VaultMediaLocator,
+    isReverseHorizontal: Boolean,
+    onToggleReverseHorizontal: (() -> Unit)?,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onPageChanged: (Int) -> Unit,
     onRetryItem: (String) -> Unit,
+    onCopyUrl: () -> Unit,
     onOpenInWebView: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { mediaItems.size })
+    val thumbnailListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     var showChrome by remember { mutableStateOf(true) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
+        if (mediaItems.isNotEmpty()) {
+            thumbnailListState.animateScrollToItem((pagerState.currentPage - 2).coerceAtLeast(0))
+        }
     }
 
     BackHandler {
@@ -571,6 +607,7 @@ private fun FullscreenMediaViewer(
     ) {
         HorizontalPager(
             state = pagerState,
+            reverseLayout = isReverseHorizontal,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = mediaItems[page]
@@ -666,6 +703,41 @@ private fun FullscreenMediaViewer(
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
+                if (onToggleReverseHorizontal != null) {
+                    FilterChip(
+                        selected = isReverseHorizontal,
+                        onClick = onToggleReverseHorizontal,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "切換左右翻頁方向",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isReverseHorizontal) "右→左" else "左→右",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            labelColor = Color.White,
+                            iconColor = Color.White,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                            selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                IconButton(onClick = onCopyUrl) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "複製原始網址",
+                        tint = Color.White,
+                    )
+                }
                 IconButton(onClick = onOpenInWebView) {
                     Icon(
                         imageVector = Icons.Default.OpenInBrowser,
@@ -683,38 +755,109 @@ private fun FullscreenMediaViewer(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .navigationBarsPadding(),
                 ) {
-                    val host = remember(currentItem.url) {
-                        Uri.parse(currentItem.url).host ?: currentItem.url
+                    if (mediaItems.size > 1) {
+                        LazyRow(
+                            state = thumbnailListState,
+                            reverseLayout = isReverseHorizontal,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(76.dp),
+                        ) {
+                            itemsIndexed(
+                                items = mediaItems,
+                                key = { _, item -> "thumb-${item.id}" },
+                            ) { index, thumbItem ->
+                                val isCurrent = index == pagerState.currentPage
+                                val thumbNonce = retryNonces[thumbItem.id] ?: 0
+                                val thumbContext = LocalContext.current
+                                val thumbRequest = remember(thumbItem.url, thumbNonce) {
+                                    buildMediaRequest(
+                                        thumbContext,
+                                        thumbItem,
+                                        siteId,
+                                        postId,
+                                        sourceUrl,
+                                        thumbNonce,
+                                        vaultMediaLocator,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 48.dp, height = 60.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1C1F26))
+                                        .then(
+                                            if (isCurrent) {
+                                                Modifier.border(
+                                                    width = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clickable {
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(index)
+                                            }
+                                        },
+                                ) {
+                                    SubcomposeAsyncImage(
+                                        model = thumbRequest,
+                                        contentDescription = "縮圖 ${index + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Text(
-                        text = host,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF9AA3B2),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    IconButton(onClick = { onRetryItem(currentItem.id) }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "重新載入圖片",
-                            tint = Color.White,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val host = remember(currentItem.url) {
+                            Uri.parse(currentItem.url).host ?: currentItem.url
+                        }
+                        Text(
+                            text = host,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA3B2),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        IconButton(onClick = { onRetryItem(currentItem.id) }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "重新載入圖片",
+                                tint = Color.White,
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun copyUrlToClipboard(context: Context, url: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("Kura URL", url))
+    Toast.makeText(context, "已複製原始網址", Toast.LENGTH_SHORT).show()
 }
 
 @Composable

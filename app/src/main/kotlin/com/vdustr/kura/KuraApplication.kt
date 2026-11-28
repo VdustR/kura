@@ -46,6 +46,12 @@ class KuraApplication :
             prefs.edit().putInt("ptt_min_push_count", value.coerceIn(0, 100)).apply()
         }
 
+    var viewerReverseHorizontal: Boolean
+        get() = prefs.getBoolean("viewer_reverse_horizontal", false)
+        set(value) {
+            prefs.edit().putBoolean("viewer_reverse_horizontal", value).apply()
+        }
+
     override val okHttpClient: OkHttpClient by lazy {
         KuraHttpClientFactory.create(context = this)
     }
