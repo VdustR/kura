@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
@@ -58,6 +59,11 @@ private sealed interface AppScreen {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { (application as KuraApplication).postDownloadManager.resumePending() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -282,6 +288,18 @@ class MainActivity : ComponentActivity() {
                         activeReaderVm = readerViewModel
 
                         val download = tasks["${screen.summary.siteId.name}:${screen.summary.id}"]
+                        val readerState by readerViewModel.uiState.collectAsState()
+                        val resolvedDetail = readerState.detail
+                        val resolving = download != null && download.status in setOf("QUEUED", "DOWNLOADING")
+                        androidx.compose.runtime.LaunchedEffect(resolvedDetail, resolving) {
+                            if (resolvedDetail != null &&
+                                resolvedDetail.mediaItems.isNotEmpty() &&
+                                resolving &&
+                                download?.totalCount == 0
+                            ) {
+                                app.useReaderDetailForArchive(resolvedDetail)
+                            }
+                        }
                         val saveImage = rememberSaveOriginal(app, screen.summary)
                         ReaderScreen(
                             archiveAction = { detail -> archiveAction(screen.summary, detail) },
@@ -290,7 +308,7 @@ class MainActivity : ComponentActivity() {
                             archiveActive = download?.status in setOf("QUEUED", "DOWNLOADING"),
                             archiveStatus = when (download?.status) {
                                 "QUEUED" -> "排隊中"
-                                "DOWNLOADING" -> "下載中"
+                                "DOWNLOADING" -> if (download.totalCount == 0) "正在取得圖片清單" else "下載中"
                                 "PAUSED" -> "已暫停"
                                 "COMPLETED" -> "已下載"
                                 "PARTIAL_FAILED", "FAILED" -> "下載失敗"

@@ -55,7 +55,7 @@ class PostDownloadManager(
     suspend fun prepareIfActive(detail: PostDetail) = enqueueLock.withLock {
         val key = postKey(detail.summary.siteId, detail.summary.id)
         val task = dao.getTask(key)
-        if (task?.status == DownloadStatus.QUEUED.name && task.totalCount == 0) saveDetail(detail)
+        if (task != null && task.status in setOf("QUEUED", "DOWNLOADING") && task.totalCount == 0) saveDetail(detail)
     }
 
     private suspend fun saveDetail(detail: PostDetail) {
@@ -114,7 +114,15 @@ class PostDownloadManager(
         )
     }
 
-    suspend fun resumePending() {
+    suspend fun promoteIfPending(item: DownloadItemEntity, copy: (DownloadTaskEntity) -> java.io.File?) =
+        enqueueLock.withLock {
+            val current = dao.getTask(item.postKey) ?: return@withLock
+            if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@withLock
+            val file = copy(current) ?: return@withLock
+            dao.recordSaved(item, file.name)
+        }
+
+    suspend fun resumePending() = enqueueLock.withLock {
         dao.observeActiveTasks().first().forEach { scheduleWorker(it.postKey) }
     }
 
@@ -125,7 +133,7 @@ class PostDownloadManager(
         scheduleWorker(postKey, ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 
-    suspend fun deleteArchivedPost(postKey: String) {
+    suspend fun deleteArchivedPost(postKey: String) = enqueueLock.withLock {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             WorkManager.getInstance(context).cancelUniqueWork("kura_dl_$postKey").result.get()
         }
@@ -139,15 +147,19 @@ class PostDownloadManager(
         dao.deleteTask(postKey)
     }
 
-    private fun scheduleWorker(postKey: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+    private suspend fun scheduleWorker(postKey: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val work = OneTimeWorkRequestBuilder<PostDownloadWorker>()
             .setInputData(Data.Builder().putString(PostDownloadWorker.KEY_POST_KEY, postKey).build())
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "kura_dl_$postKey",
-            policy,
-            work,
-        )
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                WorkManager.getInstance(context).enqueueUniqueWork("kura_dl_$postKey", policy, work).result.get()
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: java.util.concurrent.ExecutionException) {
+            dao.finishAttempt(postKey)
+        }
     }
 
     companion object {

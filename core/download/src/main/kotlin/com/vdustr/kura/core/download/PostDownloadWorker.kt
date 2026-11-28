@@ -21,7 +21,8 @@ import java.io.File
 interface DownloadDependenciesProvider {
     val database: KuraDatabase
     val vaultStorage: VaultStorage
-    suspend fun prepareArchive(task: DownloadTaskEntity)
+    suspend fun promoteCachedItem(item: DownloadItemEntity)
+    suspend fun prepareArchive(task: DownloadTaskEntity): Boolean
     suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File
 }
 
@@ -30,64 +31,70 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         val provider = applicationContext as DownloadDependenciesProvider
         val dao = provider.database.downloadDao()
         val task = inputData.getString(KEY_POST_KEY)?.let { dao.getTask(it) } ?: return Result.success()
-        return albumLanes.run(task.sourceUrl) {
-            val current = dao.getTask(task.postKey) ?: return@run Result.success()
-            if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
-            if (current.totalCount == 0) {
-                try {
-                    provider.prepareArchive(current)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    dao.updateProgress(task.postKey, 0, DownloadStatus.FAILED.name, System.currentTimeMillis())
-                    return@run Result.failure()
+        return try {
+            albumLanes.run(task.sourceUrl) {
+                val current = dao.getTask(task.postKey) ?: return@run Result.success()
+                if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
+                if (current.totalCount == 0) {
+                    if (dao.setActiveStatus(task.postKey, "DOWNLOADING") == 0) return@run Result.success()
+                    setForeground(notification(current, 0))
+                    if (!provider.prepareArchive(current) && dao.getTask(task.postKey)?.totalCount == 0) {
+                        dao.finishAttempt(task.postKey)
+                        return@run Result.failure()
+                    }
                 }
+                val ready = dao.getTask(task.postKey) ?: return@run Result.success()
+                if (ready.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
+                check(ready.totalCount > 0)
+                download(provider, ready)
             }
-            val ready = dao.getTask(task.postKey) ?: return@run Result.success()
-            if (ready.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
-            if (ready.totalCount == 0) {
-                dao.updateProgress(task.postKey, 0, DownloadStatus.FAILED.name, System.currentTimeMillis())
-                return@run Result.failure()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("KuraArchive", "Archive worker interrupted on attempt ${runAttemptCount + 1}", failure)
+            if (runAttemptCount < 2) {
+                dao.setActiveStatus(task.postKey, "QUEUED")
+                Result.retry()
+            } else {
+                dao.finishAttempt(task.postKey)
+                Result.failure()
             }
-            download(provider, ready)
         }
     }
 
     private suspend fun download(provider: DownloadDependenciesProvider, task: DownloadTaskEntity): Result {
         val dao = provider.database.downloadDao()
         val site = SiteId.valueOf(task.siteId)
+        if (dao.setActiveStatus(task.postKey, "DOWNLOADING") == 0) return Result.success()
+        setForeground(notification(task, task.completedCount))
         val items = dao.getItemsForTask(task.postKey)
-        val pending = items.filter {
-            it.status != DownloadStatus.COMPLETED.name ||
-                provider.vaultStorage.findLocalMediaFile(site, task.postId, it.mediaId) == null
+        // Commit available originals before a slow network miss can hold up this album.
+        for (item in items) {
+            if (item.status != DownloadStatus.COMPLETED.name) provider.promoteCachedItem(item)
         }
-        var completed = items.size - pending.size
-        suspend fun progress() {
-            dao.updateProgress(task.postKey, completed, DownloadStatus.DOWNLOADING.name, System.currentTimeMillis())
-            setForeground(notification(task, completed))
-        }
-        progress()
-        for (item in pending) {
+        for (item in dao.getItemsForTask(task.postKey)) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (dao.getTask(task.postKey)?.status != DownloadStatus.DOWNLOADING.name) return Result.success()
+            val current = dao.getTask(task.postKey) ?: return Result.success()
+            if (current.status != DownloadStatus.DOWNLOADING.name) return Result.success()
+            val local = provider.vaultStorage.findLocalMediaFile(site, task.postId, item.mediaId)
+            if (local != null && item.status == "COMPLETED") continue
             try {
-                val file = provider.vaultStorage.findLocalMediaFile(site, task.postId, item.mediaId)
-                    ?: provider.archiveMedia(task, item)
-                dao.updateItemStatus(item.itemKey, DownloadStatus.COMPLETED.name, file.name, null)
-                completed++
+                val file = local ?: provider.archiveMedia(task, item)
+                dao.recordSaved(item, file.name)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                dao.updateItemStatus(item.itemKey, DownloadStatus.FAILED.name, null, failure.message)
+                // A reader may have saved this original while the network transfer failed.
+                val saved = provider.vaultStorage.findLocalMediaFile(site, task.postId, item.mediaId)
+                if (saved != null) {
+                    dao.recordSaved(item, saved.name)
+                } else {
+                    dao.updateItemStatus(item.itemKey, DownloadStatus.FAILED.name, null, failure.message)
+                }
             }
-            progress()
+            setForeground(notification(task, dao.savedCount(task.postKey)))
         }
-        val status = when (completed) {
-            items.size -> DownloadStatus.COMPLETED
-            0 -> DownloadStatus.FAILED
-            else -> DownloadStatus.PARTIAL_FAILED
-        }
-        dao.updateProgress(task.postKey, completed, status.name, System.currentTimeMillis())
+        dao.finishAttempt(task.postKey)
         return Result.success()
     }
 
@@ -98,8 +105,8 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         val notification = NotificationCompat.Builder(applicationContext, channel)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(task.title)
-            .setContentText("下載中 · $completed / ${task.totalCount}")
-            .setProgress(task.totalCount, completed, false)
+            .setContentText(if (task.totalCount == 0) "正在取得圖片清單" else "下載中 · $completed / ${task.totalCount}")
+            .setProgress(task.totalCount, completed, task.totalCount == 0)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

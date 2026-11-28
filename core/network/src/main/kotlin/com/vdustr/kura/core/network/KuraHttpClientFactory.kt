@@ -62,6 +62,7 @@ object KuraHttpClientFactory {
             .addInterceptor(userAgentInterceptor)
             .addInterceptor(RefererPolicyInterceptor())
             .addInterceptor(RateLimitInterceptor(rateLimiter))
+            .callTimeout(90, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)

@@ -41,3 +41,18 @@ Import stages the files, validates their names, references and checksums, and
 shows counts and size for confirmation. After confirmation it builds a separate
 database and settings store. A single committed pointer selects the replacement
 on next launch. Cancellation and validation failures keep the active library.
+
+## Recovering active archives
+
+Kura checks for unfinished Room tasks when the app starts and when the activity
+returns to the foreground. WorkManager's unique work policy keeps any existing
+scheduled worker. Scheduling failures and exhausted worker retries leave a
+retryable task in the library. A stopped worker preserves its cancellation.
+
+When a reader, cover or prefetch request successfully loads an original URL,
+active archives referencing that URL can copy the original bytes from disk.
+Queued archives can also use details resolved by the open reader. Workers copy
+available originals before making network requests for the remaining items.
+Room updates the saved item and its count in one transaction. Displaying a
+thumbnail, decoded bitmap or image from an unrelated article cannot alone
+establish an offline copy. Paused archives wait for explicit resume.
