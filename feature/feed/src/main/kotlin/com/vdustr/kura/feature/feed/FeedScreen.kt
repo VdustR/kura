@@ -433,11 +433,7 @@ private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -
             val textColor = MaterialTheme.colorScheme.onSurface
             val titleWithCount = remember(post.title, countHint, accentColor, textColor) {
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = textColor, fontWeight = FontWeight.Medium)) {
-                        append(post.title)
-                    }
                     if (countHint != null) {
-                        append("  ")
                         withStyle(
                             SpanStyle(
                                 color = accentColor,
@@ -447,6 +443,10 @@ private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -
                         ) {
                             append("[${countHint}P]")
                         }
+                        append(" ")
+                    }
+                    withStyle(SpanStyle(color = textColor, fontWeight = FontWeight.Medium)) {
+                        append(post.title)
                     }
                 }
             }
