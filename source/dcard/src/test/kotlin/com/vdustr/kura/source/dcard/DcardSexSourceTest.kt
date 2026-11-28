@@ -5,12 +5,43 @@ import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.SourceResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DcardSexSourceTest {
+
+    @Test
+    fun `simultaneous list requests load the document once`() = runTest {
+        var requests = 0
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val transport = object : WebViewJsonFetcher {
+            override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
+                requests++
+                started.complete(Unit)
+                release.await()
+                return WebViewFetchResult.Success("[]")
+            }
+        }
+        val source =
+            DcardSexSource(
+                DcardRequests(
+                    transport::fetchJson,
+                    dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+                ),
+                DefaultMediaResolver(),
+            )
+        val first = async { source.fetchBoardPosts("sex") }
+        started.await()
+        val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { source.fetchBoardPosts("sex") }
+        release.complete(Unit)
+        assertEquals(first.await(), second.await())
+        assertEquals(1, requests)
+    }
 
     @Test
     fun `fetchBoardPosts parses list and pagination cursor`() = runTest {

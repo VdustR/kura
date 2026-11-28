@@ -3,19 +3,19 @@ package com.vdustr.kura.source.dcard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.vdustr.kura.core.network.DcardCooldown
 import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.network.hasSystemWebView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -24,7 +24,7 @@ sealed interface WebViewFetchResult {
 
     data class Success(val body: String) : WebViewFetchResult
     data class VerificationRequired(val statusCode: Int, val reason: String) : WebViewFetchResult
-    data class HttpError(val statusCode: Int, val message: String) : WebViewFetchResult
+    data class HttpError(val statusCode: Int, val message: String, val retryAfter: String? = null) : WebViewFetchResult
     data class NetworkError(val message: String) : WebViewFetchResult
 }
 
@@ -32,134 +32,83 @@ interface WebViewJsonFetcher {
     suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult
 }
 
-/**
- * Executes same-origin `fetch()` inside an in-app [WebView] sharing [CookieManager] and
- * Android Chrome TLS fingerprint. Never bypasses Cloudflare/Turnstile; any 403 or challenge
- * surfaces [WebViewFetchResult.VerificationRequired] so the user can verify interactively.
- */
-class AndroidWebViewJsonFetcher(private val context: Context) : WebViewJsonFetcher {
+/** Reads one JSON document per request using the user's system WebView session. */
+class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCooldown = DcardCooldown.from(context)) :
+    WebViewJsonFetcher {
+    private val requests = DcardRequests({ _, apiUrl -> readDocument(apiUrl) }, cooldown)
 
-    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-    override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult {
-        return withContext(Dispatchers.Main) {
-            if (!hasSystemWebView()) return@withContext WebViewFetchResult.Unavailable
-            val result = withTimeoutOrNull(18_000L) {
-                suspendCancellableCoroutine { cont ->
-                    val webView = WebView(context.applicationContext)
-                    val cookieManager = CookieManager.getInstance()
-                    cookieManager.setAcceptCookie(true)
-                    cookieManager.setAcceptThirdPartyCookies(webView, true)
+    override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
+        requests.fetchJson(pageUrl, apiUrl)
 
-                    webView.settings.javaScriptEnabled = true
-                    webView.settings.domStorageEnabled = true
-                    webView.settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
-
-                    val finished = AtomicBoolean(false)
-                    val fetchInjected = AtomicBoolean(false)
-                    fun completeOnce(value: WebViewFetchResult) {
-                        if (finished.compareAndSet(false, true) && cont.isActive) {
-                            webView.post { webView.destroy() }
-                            cont.resume(value)
-                        }
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun readDocument(apiUrl: String): WebViewFetchResult = withContext(Dispatchers.Main) {
+        if (!hasSystemWebView()) return@withContext WebViewFetchResult.Unavailable
+        withTimeoutOrNull(18_000L) {
+            suspendCancellableCoroutine { cont ->
+                val view = WebView(context.applicationContext)
+                val finished = AtomicBoolean(false)
+                fun finish(result: WebViewFetchResult) {
+                    if (finished.compareAndSet(false, true)) {
+                        view.post { view.destroy() }
+                        if (cont.isActive) cont.resume(result)
                     }
-
-                    val bridge = object {
-                        @JavascriptInterface
-                        fun onResult(rawJson: String) {
-                            val parsed = runCatching { JSONObject(rawJson) }.getOrNull()
-                            if (parsed == null) {
-                                completeOnce(WebViewFetchResult.NetworkError("Invalid bridge payload"))
-                                return
-                            }
-                            val status = parsed.optInt("status", 0)
-                            val body = parsed.optString("body", "")
-                            val error = parsed.optString("error", "")
-                            when {
-                                error.isNotEmpty() -> completeOnce(WebViewFetchResult.NetworkError(error))
-                                status == 403 || status == 401 -> completeOnce(
-                                    WebViewFetchResult.VerificationRequired(
-                                        statusCode = status,
-                                        reason = "Cloudflare 驗證尚未完成 (HTTP $status)",
-                                    ),
-                                )
-                                status !in 200..299 -> completeOnce(
-                                    WebViewFetchResult.HttpError(status, "Dcard HTTP $status"),
-                                )
-                                !body.trimStart().startsWith("{") && !body.trimStart().startsWith("[") -> {
-                                    completeOnce(
-                                        WebViewFetchResult.VerificationRequired(
-                                            statusCode = status,
-                                            reason = "網站回傳驗證頁面，請使用內建瀏覽器確認",
-                                        ),
-                                    )
-                                }
-                                else -> completeOnce(WebViewFetchResult.Success(body))
-                            }
-                        }
-                    }
-
-                    webView.addJavascriptInterface(bridge, "KuraBridge")
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onReceivedHttpError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            errorResponse: WebResourceResponse?,
-                        ) {
-                            val status = errorResponse?.statusCode ?: return
-                            if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
-                                completeOnce(
-                                    WebViewFetchResult.VerificationRequired(
-                                        statusCode = status,
-                                        reason = "偵測到網站驗證需求 (HTTP $status)",
-                                    ),
-                                )
-                            }
-                        }
-
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            error: WebResourceError?,
-                        ) {
-                            if (request?.isForMainFrame == true) {
-                                completeOnce(
-                                    WebViewFetchResult.NetworkError(
-                                        error?.description?.toString() ?: "WebView error",
-                                    ),
-                                )
-                            }
-                        }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            if (!fetchInjected.compareAndSet(false, true)) return
-                            val escapedApi = JSONObject.quote(apiUrl)
-                            val js = """
-                                (async function() {
-                                  try {
-                                    const res = await fetch($escapedApi, { credentials: 'include' });
-                                    const text = await res.text();
-                                    KuraBridge.onResult(JSON.stringify({ status: res.status, body: text }));
-                                  } catch (e) {
-                                    KuraBridge.onResult(JSON.stringify({ status: 0, error: String(e) }));
-                                  }
-                                })();
-                            """.trimIndent()
-                            webView.evaluateJavascript(js, null)
-                        }
-                    }
-
-                    cont.invokeOnCancellation {
-                        if (finished.compareAndSet(false, true)) {
-                            webView.post { webView.destroy() }
-                        }
-                    }
-                    webView.loadUrl(pageUrl)
                 }
+
+                CookieManager.getInstance().setAcceptCookie(true)
+                view.settings.javaScriptEnabled = true
+                view.settings.domStorageEnabled = true
+                view.settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
+                view.webViewClient = object : WebViewClient() {
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        response: WebResourceResponse,
+                    ) {
+                        if (!request.isForMainFrame) return
+                        val status = response.statusCode
+                        when (status) {
+                            401, 403, 503 -> finish(WebViewFetchResult.VerificationRequired(status, "網站需要驗證"))
+                            else -> {
+                                val retry = response.responseHeaders?.entries?.firstOrNull {
+                                    it.key.equals("Retry-After", true)
+                                }?.value
+                                finish(WebViewFetchResult.HttpError(status, "Dcard HTTP $status", retry))
+                            }
+                        }
+                    }
+
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (request.isForMainFrame) {
+                            finish(
+                                WebViewFetchResult.NetworkError(error.description.toString()),
+                            )
+                        }
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        if (finished.get()) return
+                        if (url != apiUrl) {
+                            finish(WebViewFetchResult.VerificationRequired(0, "網站要求驗證或登入"))
+                            return
+                        }
+                        val readBody = "document.querySelector('body > pre')?.textContent || document.body.innerText"
+                        view.evaluateJavascript(readBody) { raw ->
+                            val body = runCatching {
+                                JSONTokener(raw).nextValue() as? String
+                            }.getOrNull()?.trimStart().orEmpty()
+                            if (body.startsWith('[') || body.startsWith('{')) {
+                                finish(WebViewFetchResult.Success(body))
+                            } else {
+                                finish(WebViewFetchResult.VerificationRequired(0, "網站未傳回 JSON，請使用內建瀏覽器確認"))
+                            }
+                        }
+                    }
+                }
+                cont.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) view.post { view.destroy() }
+                }
+                view.loadUrl(apiUrl)
             }
-            result ?: WebViewFetchResult.VerificationRequired(
-                statusCode = 403,
-                reason = "Dcard 載入逾時，請先透過內建瀏覽器完成驗證",
-            )
-        }
+        } ?: WebViewFetchResult.NetworkError("Dcard 載入逾時")
     }
 }
