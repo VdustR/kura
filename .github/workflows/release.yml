@@ -1,0 +1,116 @@
+name: Android release
+
+on:
+  push:
+    branches: [main]
+    paths: [version.properties]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: version
+        name: Read Android release version
+        run: |
+          set -eu
+          name=$(sed -n 's/^versionName=//p' version.properties)
+          code=$(sed -n 's/^versionCode=//p' version.properties)
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[1-9][0-9]*$ ]]
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Verify all modules and build optimized APK
+        run: ./gradlew spotlessCheck lintDebug test assembleDebug :app:assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-release
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      VERSION_CODE: ${{ needs.build.outputs.code }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release
+      - name: Verify APK identity and version before signing
+        run: |
+          set -eu
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app-release-unsigned.apk > badging.txt
+          grep -Fq "package: name='com.vdustr.kura' versionCode='$VERSION_CODE' versionName='$VERSION'" badging.txt
+      - name: Sign and verify the production certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KURA_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KURA_RELEASE_STORE_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          key=$(mktemp)
+          trap 'rm -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          apk="kura-$VERSION.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias kura-release --ks-pass env:STORE_PASSWORD --v4-signing-enabled false --out "$apk" app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs "$apk" > signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 77aaad75b61b485c5cea0ea35232d2db49e00209771d4fb2cec34b731bba19b9' signature.txt
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish APK and checksum for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="v$VERSION"
+          apk="kura-$VERSION.apk"
+          # Refuse to attach this build to a tag for another commit.
+          if ref=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>ref-error); then
+            test "$ref" = "$GITHUB_SHA"
+          elif ! grep -q 'HTTP 404' ref-error; then
+            cat ref-error >&2
+            exit 1
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>release-error); then
+            if [[ "$draft" == false ]]; then
+              mkdir existing
+              gh release download "$tag" --dir existing --pattern "$apk" --pattern "$apk.sha256"
+              (cd existing && sha256sum -c "$apk.sha256")
+              cmp "$apk" "existing/$apk"
+              exit 0
+            fi
+          elif grep -Eqi 'release not found|HTTP 404' release-error; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Kura $VERSION" --generate-notes
+          else
+            cat release-error >&2
+            exit 1
+          fi
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          gh release upload "$tag" "$apk" "$apk.sha256" --clobber
+          gh release edit "$tag" --draft=false --latest
