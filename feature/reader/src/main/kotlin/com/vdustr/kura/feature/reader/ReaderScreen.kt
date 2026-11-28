@@ -141,7 +141,7 @@ fun ReaderScreen(
     val mediaItems = uiState.detail?.mediaItems.orEmpty()
 
     LaunchedEffect(uiState.lastFocusedIndex, mediaItems.size) {
-        if (mediaItems.isNotEmpty()) {
+        if (!isOfflineVault && mediaItems.isNotEmpty()) {
             smartPrefetcher?.prefetchReaderWindow(
                 scope = this,
                 siteId = uiState.summary.siteId,
@@ -302,8 +302,11 @@ fun ReaderScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = uiState.detail?.bodyText?.ifBlank { "此文章未包含可解析的圖片" }
-                                        ?: "此文章未包含可解析的圖片",
+                                    text = if (isOfflineVault) {
+                                        "這篇文章尚無可離線閱讀的圖片"
+                                    } else {
+                                        uiState.detail?.bodyText?.takeIf { it.isNotBlank() } ?: "此文章未包含可解析的圖片"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

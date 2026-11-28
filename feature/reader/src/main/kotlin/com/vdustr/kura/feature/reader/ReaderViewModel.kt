@@ -34,7 +34,7 @@ class ReaderViewModel(
     }
 
     fun loadDetail() {
-        if (_uiState.value.isLoading) return
+        if (initialDetail != null || _uiState.value.isLoading) return
         _uiState.update { it.copy(isLoading = true, failure = null) }
         viewModelScope.launch {
             when (val result = siteSource.fetchPostDetail(summary)) {

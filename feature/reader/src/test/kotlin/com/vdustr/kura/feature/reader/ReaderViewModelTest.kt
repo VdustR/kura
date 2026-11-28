@@ -49,6 +49,17 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `reloading a vault entry retains its local detail`() = runTest {
+        val summary = PostSummary("id", SiteId.PTT_BEAUTY, "Beauty", "Title", "", "/post")
+        val local = PostDetail(summary, mediaItems = listOf(MediaItem("image", "file:///vault/image.jpg")))
+        val remote = PostDetail(summary, mediaItems = listOf(MediaItem("image", "https://example.com/image.jpg")))
+        val vm = ReaderViewModel(FakeReaderSiteSource(remote), summary, local)
+        vm.loadDetail()
+        advanceUntilIdle()
+        assertEquals(local, vm.uiState.value.detail)
+    }
+
+    @Test
     fun `gallery mode toggle, viewer index sync, and per-item retry nonce work`() = runTest {
         val summary = PostSummary("1", SiteId.PTT_BEAUTY, "Beauty", "Title", "author", "https://ptt.cc/1")
         val media = listOf(
