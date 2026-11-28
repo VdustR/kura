@@ -98,3 +98,29 @@ The public list for board 234 advertised 78 images and zero videos for thread 79
 - **Probed:** `https://www.pornpics.com/japanese/`, `?limit=20&offset=20`, and sample gallery (`HTTP 200`, no Cloudflare).
 - **List HTML / JSON:** Page 1 (`offset=0`) uses SSR `ul#tiles li a.rel-link[href*=/galleries/]` with `img[data-src]` / `img[src]` and `img[alt]`; subsequent pages (`offset > 0`) return JSON arrays via `/japanese/?limit=20&offset={offset}` (`g_url`, `desc`, `t_url_460`, `gid`).
 - **Detail HTML:** `a[href*="cdni.pornpics.com/1280/"]` full-res JPEGs (`HTTP 200` with no Referer required).
+
+### Reported album and Android TLS check (2026-11-28)
+
+The read-only probe returned HTTP 403 with `Cf-Mitigated: challenge` for
+`https://www.v2ph.com/album/ax58xm4z.html?page=5`. This identifies the
+album path and page parameter. The challenge did not expose gallery markup
+or authenticated pagination. Only follow links supplied by the rendered
+document, within the same album, and exclude linked recommendation covers.
+
+The CosplayTele Castorice article returned HTTP 200 and used cosplaytele.com
+for its images. OpenSSL verified the host's WE1 / GTS Root R4 chain on the
+test connection. The API 36 app displayed the board. A device reported a
+certificate-path validation failure; its peer chain remains unknown.
+
+Authorized inspection in signed-in Chrome Stable showed the reported fifth
+page had an explicit upgrade link (`from=album_vip`), zero album photos,
+four related cards and no album pagination. A linked readable album used
+a hyphenated slug, ten `.photos-list img.album-photo` elements with ordinary
+HTTPS src attributes and a `.pagination` containing links to pages 2, 3,
+4 and 20. Some photos are smaller site-provided previews. Read exactly
+the displayed sources. Recommendation cards have separate markup.
+
+The former board route /category/all renders the site's not-found heading with
+16 unrelated album suggestions even in a signed-in session. The root page
+has distinct featured and latest sections with 24 unique album links.
+It showed no next-page link.

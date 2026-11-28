@@ -9,37 +9,43 @@ import java.util.concurrent.TimeUnit
 
 object KuraHttpClientFactory {
 
-    const val KURA_USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    const val KURA_USER_AGENT = "Kura/Android"
 
     @Volatile
-    private var cachedUserAgent: String? = null
+    private var defaultUserAgent: String? = null
 
-    /**
-     * Resolves the device's real Chromium WebView User-Agent (stripping the `; wv)` marker)
-     * so `User-Agent` matches the browser's `Sec-CH-UA` headers during Cloudflare verification.
-     */
+    private fun preferences(context: Context) = context.getSharedPreferences("browser", Context.MODE_PRIVATE)
+
+    fun customUserAgent(context: Context): String = preferences(context).getString("userAgent", "").orEmpty()
+
+    fun validUserAgent(value: String): Boolean = value.length <= 512 && value.all { it.code in 32..126 }
+
+    fun setCustomUserAgent(context: Context, value: String) {
+        require(validUserAgent(value))
+        preferences(context).edit().putString("userAgent", value.trim()).apply()
+    }
+
     fun resolveUserAgent(context: Context): String {
-        cachedUserAgent?.let { return it }
-        val resolved = runCatching {
-            WebSettings.getDefaultUserAgent(context)
-                .replace("; wv)", ")")
-                .takeIf { it.isNotBlank() }
-        }.getOrNull() ?: KURA_USER_AGENT
-        cachedUserAgent = resolved
-        return resolved
+        customUserAgent(context).takeIf { it.isNotEmpty() }?.let { return it }
+        defaultUserAgent?.let { return it }
+        return runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.also { defaultUserAgent = it } ?: KURA_USER_AGENT
     }
 
     fun create(
         context: Context? = null,
         cookieJar: CookieJar = AndroidCookieJar(AndroidCookieStore()),
         rateLimiter: HostRateLimiter = HostRateLimiter(),
-        userAgent: String = context?.let { resolveUserAgent(it) } ?: KURA_USER_AGENT,
+        userAgent: String? = null,
     ): OkHttpClient {
         val userAgentInterceptor = Interceptor { chain ->
             val request = chain.request().newBuilder()
-                .header("User-Agent", userAgent)
+                .header("User-Agent", userAgent ?: context?.let(::resolveUserAgent) ?: KURA_USER_AGENT)
+                .apply {
+                    if (chain.request().header("Accept-Language") == null) {
+                        header("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
+                    }
+                }
                 .build()
             chain.proceed(request)
         }

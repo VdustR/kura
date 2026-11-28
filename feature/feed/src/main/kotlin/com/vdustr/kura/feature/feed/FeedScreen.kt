@@ -199,6 +199,11 @@ fun FeedScreen(
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
+            if (uiState.selectedSite == SiteId.V2PH) {
+                TextButton(onClick = {
+                    onRequestVerification("https://www.v2ph.com/", "V2PH", "請從網站選單登入，完成後返回相簿。")
+                }) { Text("登入 V2PH") }
+            }
             if (uiState.selectedSite == SiteId.PTT_BEAUTY && onPttMinPushCountChange != null) {
                 PttPushFilterBar(
                     minPushCount = pttMinPushCount,

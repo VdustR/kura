@@ -116,7 +116,9 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                             settledRounds = 0
                                         }
                                         lastCount = count
-                                        val ready = gallery?.observe(images) ?: (count > 0 && settledRounds >= 1)
+                                        val ready =
+                                            parsed.optBoolean("restricted") ||
+                                                (gallery?.observe(images) ?: (count > 0 && settledRounds >= 1))
                                         if (gallery == null && !ready) {
                                             webView.evaluateJavascript("window.scrollBy(0, 800);", null)
                                         }
@@ -132,6 +134,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                                     text = parsed.optString("text", ""),
                                                     imageUrls = collected,
                                                     links = parseLinks(parsed),
+                                                    restricted = parsed.optBoolean("restricted"),
                                                 ),
                                             )
                                             return@launch
@@ -170,6 +173,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                         urls
                                     } ?: finalImages,
                                     links = parseLinks(finalParsed),
+                                    restricted = finalParsed?.optBoolean("restricted") == true,
                                 ),
                             )
                         }
@@ -396,6 +400,18 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     title.includes('Just a moment') ||
                     !!document.querySelector('iframe[src*="challenges.cloudflare.com"], .cf-turnstile') ||
                     bodyText.includes('確認您的連線是安全的');
+                  if (location.hostname === 'www.v2ph.com' && location.pathname.startsWith('/album/')) {
+                    const images = Array.from(document.querySelectorAll('.photos-list img.album-photo'))
+                      .filter(img => !img.closest('[hidden], [aria-hidden="true"]'))
+                      .map(img => img.currentSrc || img.src)
+                      .filter(url => url.startsWith('https://'));
+                    const restricted = !images.length && !!document.querySelector('a[href*="from=album_vip"]');
+                    const links = Array.from(document.querySelectorAll('.pagination a[href]'))
+                      .filter(a => !a.closest('.disabled, [aria-disabled="true"]'))
+                      .map(a => ({url: a.href, text: [a.innerText, a.title, a.getAttribute('aria-label')].filter(Boolean).join(' ')}));
+                    return JSON.stringify({url: location.href, isChallenge, restricted, images, links,
+                      text: document.querySelector('h1')?.innerText || ''});
+                  }
                   const blockedHints = [
                     'avatar', 'icon', 'logo', 'emoji', 'badge', 'banner', 'ads',
                     'button', 'loading', 'spinner', 'checkin', 'signin', 'sign-in',
