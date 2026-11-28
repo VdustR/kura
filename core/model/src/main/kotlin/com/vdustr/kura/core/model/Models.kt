@@ -15,6 +15,7 @@ enum class SiteId(val displayName: String) {
     COSPLAYTELE("CosplayTele"),
     FOURKHD("4KHD"),
     MISSKON("MissKon"),
+    ELITEBABES("EliteBabes"),
 }
 
 @Serializable

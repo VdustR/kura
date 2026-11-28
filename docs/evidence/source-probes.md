@@ -84,3 +84,8 @@ This document records verified external-system observations for Kura v1 target s
 - **Probed:** `https://misskon.com/` and sample multi-page album (`HTTP 200`, no Cloudflare).
 - **List HTML:** `article.item-list` / `article` cards with `h2.post-box-title a[href]` (titles include `(N photos)` hint) and `div.post-thumbnail img` (uses inline SVG `src` placeholder, so `data-src` / `data-lazy-src` must take priority), pagination via `/page/{n}/`.
 - **Detail HTML:** `div.entry img` (`data-src` on `kul.misskon.com`, `HTTP 200` WebP with no Referer required), multi-page albums via `a.post-page-numbers[href]` (`/2/`, `/3/`, etc.).
+
+## 11. EliteBabes (`elitebabes.com`)
+- **Probed:** `https://www.elitebabes.com/archive/` and sample gallery (`HTTP 200`, no Cloudflare).
+- **List HTML:** `ul.list-gallery li` cards with `figure a[href]` (excluding `/tag/`, `/model/`, `/site/`, `/leaderboard/`) and cover `img[srcset]` (`cdn.elitebabes.com`), pagination via `/archive/page/{n}/`.
+- **Detail HTML:** `ul.list-gallery li a[href]` pointing directly to full-res JPEGs on `cdn.elitebabes.com` (`HTTP 200` with no Referer required).
