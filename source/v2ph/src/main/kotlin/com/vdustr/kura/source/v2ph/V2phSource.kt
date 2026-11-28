@@ -35,13 +35,8 @@ class V2phSource(
         )
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-        val pageNum = cursor?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-        val url =
-            if (pageNum == 1) {
-                "${baseUrl.trimEnd('/')}/category/all"
-            } else {
-                "${baseUrl.trimEnd('/')}/category/all?page=$pageNum"
-            }
+        val url = baseUrl.trimEnd('/') + "/"
+        if (cursor != null) return SourceResult.Success(PostPage(emptyList(), nextCursor = null))
 
         return when (val page = browserPageFetcher.extractRenderedPage(url)) {
             BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
@@ -68,11 +63,10 @@ class V2phSource(
                         ),
                     )
                 } else {
-                    val hasNext = page.links.any { it.url.contains("page=${pageNum + 1}") }
                     SourceResult.Success(
                         PostPage(
                             items = items,
-                            nextCursor = if (hasNext) (pageNum + 1).toString() else null,
+                            nextCursor = null,
                         ),
                     )
                 }

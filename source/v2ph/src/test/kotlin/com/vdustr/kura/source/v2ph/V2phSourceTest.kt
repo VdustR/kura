@@ -82,7 +82,7 @@ class V2phSourceTest {
                     url: String,
                     maxWaitMs: Long,
                     jkfImageCount: Int?,
-                ): BrowserPageResult = if (url.contains("/category/all")) {
+                ): BrowserPageResult = if (url == "https://www.v2ph.com/") {
                     BrowserPageResult.Success(
                         finalUrl = url,
                         text = "",
@@ -120,7 +120,7 @@ class V2phSourceTest {
         assertEquals(1, page.items.size)
         assertEquals("abc123", page.items[0].id)
         assertEquals("Sample V2PH Album", page.items[0].title)
-        assertEquals("2", page.nextCursor)
+        assertEquals(null, page.nextCursor)
 
         val detailResult =
             source.fetchPostDetail(

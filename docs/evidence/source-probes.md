@@ -119,3 +119,8 @@ a hyphenated slug, ten `.photos-list img.album-photo` elements with ordinary
 HTTPS src attributes and a `.pagination` containing links to pages 2, 3,
 4 and 20. Some photos are smaller site-provided previews. Read exactly
 the displayed sources. Recommendation cards have separate markup.
+
+The former board route /category/all renders the site's not-found heading with
+16 unrelated album suggestions even in a signed-in session. The root page
+has distinct featured and latest sections with 24 unique album links.
+It showed no next-page link.
