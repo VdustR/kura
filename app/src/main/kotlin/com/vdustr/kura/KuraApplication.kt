@@ -23,6 +23,7 @@ import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
+import com.vdustr.kura.source.everia.EveriaSource
 import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
 import okhttp3.OkHttpClient
@@ -87,6 +88,12 @@ class KuraApplication :
             register(
                 DcardSexSource(
                     fetcher = AndroidWebViewJsonFetcher(this@KuraApplication),
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                EveriaSource(
+                    okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),
             )
