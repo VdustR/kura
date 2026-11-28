@@ -22,6 +22,7 @@ import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.buondua.BuonduaSource
+import com.vdustr.kura.source.cosplaytele.CosplayTeleSource
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.everia.EveriaSource
@@ -108,6 +109,12 @@ class KuraApplication :
             register(
                 V2phSource(
                     browserPageFetcher = webViewBrowserFetcher,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                CosplayTeleSource(
+                    okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),
             )
