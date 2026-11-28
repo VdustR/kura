@@ -21,6 +21,7 @@ import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
+import com.vdustr.kura.source.buondua.BuonduaSource
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.everia.EveriaSource
@@ -93,6 +94,12 @@ class KuraApplication :
             )
             register(
                 EveriaSource(
+                    okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                BuonduaSource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
                 ),
