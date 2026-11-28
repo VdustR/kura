@@ -1,5 +1,7 @@
 # Kura
 
+<img src="app/src/main/res/drawable-nodpi/fox.webp" width="128" height="128" alt="Kura’s painted fox and ginkgo leaf app icon">
+
 Kura is an Android image reader with multi-site feeds, a fullscreen viewer, and an app-private offline vault.
 
 ## Development
