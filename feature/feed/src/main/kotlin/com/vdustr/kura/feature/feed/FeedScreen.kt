@@ -3,6 +3,7 @@ package com.vdustr.kura.feature.feed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +28,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -67,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -90,22 +92,19 @@ fun FeedScreen(
     modifier: Modifier = Modifier,
     prefetchAllowed: Boolean = true,
     archiveProgress: Map<String, Pair<Int, Int>> = emptyMap(),
+    cacheJobs: Map<String, String> = emptyMap(),
+    onCachePost: ((PostSummary) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onOpenArticleLink: (String) -> Boolean,
     onOpenVault: (() -> Unit)? = null,
     orderedSites: List<SiteId> = SiteId.entries,
     hiddenSites: Set<SiteId> = emptySet(),
-    onHiddenSitesChange: (Set<SiteId>) -> Unit = {},
-    onSiteOrderChange: ((List<SiteId>) -> Unit)? = null,
-    pttMinPushCount: Int = 50,
-    onPttMinPushCountChange: ((Int) -> Unit)? = null,
     gridState: LazyGridState = rememberLazyGridState(),
     siteScrollState: ScrollState = rememberScrollState(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var linkInput by remember { mutableStateOf<String?>(null) }
     var invalidLink by remember { mutableStateOf(false) }
-    var showOrderDialog by remember { mutableStateOf(false) }
 
     val visiblePostIds by remember(gridState) {
         derivedStateOf {
@@ -170,14 +169,6 @@ fun FeedScreen(
                         Icon(Icons.Default.Link, "開啟文章網址")
                     }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
-                    if (onSiteOrderChange != null) {
-                        IconButton(onClick = { showOrderDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = "自訂網站排序",
-                            )
-                        }
-                    }
                     if (onOpenVault != null) {
                         IconButton(onClick = onOpenVault) {
                             Icon(
@@ -214,17 +205,12 @@ fun FeedScreen(
             )
             if (uiState.selectedSite == SiteId.V2PH || uiState.selectedSite.v2phDirectory != null) {
                 TextButton(onClick = {
-                    onRequestVerification("https://www.v2ph.com/", "V2PH", "請從網站選單登入，完成後返回相簿。")
-                }) { Text("登入 V2PH") }
-            }
-            if (uiState.selectedSite == SiteId.PTT_BEAUTY && onPttMinPushCountChange != null) {
-                PttPushFilterBar(
-                    minPushCount = pttMinPushCount,
-                    onChange = { next ->
-                        onPttMinPushCountChange(next)
-                        viewModel.refresh()
-                    },
-                )
+                    onRequestVerification(
+                        "https://www.v2ph.com" + (uiState.selectedSite.v2phDirectory ?: "/"),
+                        "V2PH",
+                        "請查看網站訊息，完成後返回。",
+                    )
+                }) { Text(if (uiState.failure == null) "登入 V2PH" else "用內建瀏覽器查看") }
             }
             HorizontalDivider(color = HairlineDivider, thickness = 1.dp)
 
@@ -247,56 +233,89 @@ fun FeedScreen(
                 )
             }
 
-            when {
-                uiState.isLoadingInitial && uiState.posts.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-                failure != null && failure !is FetchFailure.VerificationRequired && uiState.posts.isEmpty() -> {
-                    EmptyErrorState(
-                        failure = failure,
-                        onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.loadInitial() },
-                    )
-                }
-                else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        state = gridState,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(
-                            items = uiState.posts,
-                            key = { _, post -> post.id },
-                            contentType = { _, _ -> "post_card" },
-                        ) { _, post ->
-                            PostCoverCard(
-                                post = post,
-                                loadCover = prefetchAllowed || post.id in visiblePostIds,
-                                isEnriching = post.id in uiState.enrichingIds,
-                                onClick = { onPostClick(post) },
-                                progress = archiveProgress["${post.siteId.name}:${post.id}"],
-                            )
+            val visibleSites = orderedSites.filter { it !in hiddenSites && it in uiState.supportedSites }
+            Box(
+                Modifier.fillMaxSize().pointerInput(visibleSites, uiState.selectedSite) {
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onDragEnd = {
+                            val index = visibleSites.indexOf(uiState.selectedSite)
+                            if (kotlin.math.abs(distance) >= 64.dp.toPx()) {
+                                visibleSites.getOrNull(index + if (distance < 0) 1 else -1)?.let(viewModel::selectSite)
+                            }
+                        },
+                    ) { _, delta -> distance += delta }
+                },
+            ) {
+                when {
+                    uiState.isLoadingInitial && uiState.posts.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
                         }
-
-                        if (uiState.isLoadingMore) {
-                            item(
-                                key = "loading_more",
-                                span = { GridItemSpan(maxLineSpan) },
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 16.dp),
-                                    contentAlignment = Alignment.Center,
+                    }
+                    failure != null && failure !is FetchFailure.VerificationRequired && uiState.posts.isEmpty() -> {
+                        EmptyErrorState(
+                            failure = failure,
+                            onRetry = { if (uiState.appendFailed) viewModel.loadMore() else viewModel.loadInitial() },
+                        )
+                    }
+                    else -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            state = gridState,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(
+                                items = uiState.posts,
+                                key = { _, post -> post.id },
+                                contentType = { _, _ -> "post_card" },
+                            ) { _, post ->
+                                PostCoverCard(
+                                    post = post,
+                                    loadCover = prefetchAllowed || post.id in visiblePostIds,
+                                    isEnriching = post.id in uiState.enrichingIds,
+                                    onClick = { onPostClick(post) },
+                                    progress = archiveProgress["${post.siteId.name}:${post.id}"],
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    if (onCachePost != null) {
+                                        val status = cacheJobs["post:${post.siteId.name}:${post.id}"]
+                                        val active = status in setOf("RUNNING", "ENQUEUED", "BLOCKED")
+                                        TextButton(enabled = !active, onClick = { onCachePost(post) }) {
+                                            Icon(Icons.Default.Download, null)
+                                            Text(
+                                                when (status) {
+                                                    "RUNNING" -> "快取中"
+                                                    "ENQUEUED", "BLOCKED" -> "已排隊"
+                                                    "FAILED" -> "重試快取"
+                                                    "SUCCEEDED" -> "重新快取"
+                                                    else -> "整篇快取"
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (uiState.isLoadingMore) {
+                                item(
+                                    key = "loading_more",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    }
                                 }
                             }
                         }
@@ -329,22 +348,6 @@ fun FeedScreen(
                 }) { Text("開啟") }
             },
             dismissButton = { TextButton(onClick = { linkInput = null }) { Text("取消") } },
-        )
-    }
-
-    if (showOrderDialog && onSiteOrderChange != null) {
-        SiteOrderDialog(
-            orderedSites = orderedSites,
-            hiddenSites = hiddenSites,
-            onHiddenSitesChange = onHiddenSitesChange,
-            onMove = { from, to ->
-                onSiteOrderChange(moveSite(orderedSites, from, to))
-            },
-            onReset = {
-                onHiddenSitesChange(SiteId.entries.filter { it.v2phDirectory != null }.toSet())
-                onSiteOrderChange(SiteId.entries.filter { it in uiState.supportedSites })
-            },
-            onDismiss = { showOrderDialog = false },
         )
     }
 }
@@ -382,7 +385,7 @@ private fun SiteFilterRow(
 }
 
 @Composable
-private fun SiteOrderDialog(
+fun SiteOrderDialog(
     orderedSites: List<SiteId>,
     hiddenSites: Set<SiteId>,
     onHiddenSitesChange: (Set<SiteId>) -> Unit,
@@ -467,7 +470,7 @@ private fun SiteOrderDialog(
 }
 
 @Composable
-private fun PttPushFilterBar(minPushCount: Int, onChange: (Int) -> Unit) {
+fun PttPushFilterBar(minPushCount: Int, onChange: (Int) -> Unit) {
     val presets = listOf(0 to "全部", 10 to "10+", 30 to "30+", 50 to "50+", 100 to "爆")
     Row(
         modifier = Modifier

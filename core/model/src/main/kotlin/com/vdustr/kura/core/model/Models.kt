@@ -96,6 +96,7 @@ data class PostDetail(
     val bodyText: String = "",
     val mediaItems: List<MediaItem> = emptyList(),
     val gallerySettled: Boolean? = null,
+    val inspectionUrl: String? = null,
 )
 
 /** Explicit typed failures surfaced to UI without hiding verification gates. */

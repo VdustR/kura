@@ -14,3 +14,27 @@ The reader, download library, and background worker use the same Room task. A co
 | Upgrade | Open a pre-upgrade archive, retry a failed item, and check the original start order. Existing files and task rows remain usable. |
 
 WorkManager already owns persistent archive work. Its foreground worker can keep a user-started transfer running after the activity leaves the screen and publish progress using the dataSync service type. A foreground worker still depends on OS scheduling, battery policy, and Android 16 job quota. A force-stop requires the user to reopen the app. A transfer that needs website verification also needs user interaction. Switching schedulers would add a second persistence and recovery path for older devices. [Android long-running workers](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running)
+
+## Library and reader controls
+
+Swipe horizontally across the feed to select an adjacent visible source. Vertical
+scrolling stays with the current feed. The settings gear groups source visibility
+and ordering, the PTT score threshold, network and cache preferences, and backup.
+A card can queue the entire article in the evictable image cache as soon as its
+article identity is known. The fullscreen save action writes one original to
+the document destination chosen by the user.
+
+## Portable backup v1
+
+The ZIP contains a UTF-8 `manifest.json` and the original files under
+`vault/<site>/<article>/<file>`. The manifest identifies `kura-library`,
+version 1, and records settings, bookmarks, reading history, archive tasks and
+items, and each file's SHA-256. It stores logical records independently of
+Room's physical schema. Readers ignore additional JSON fields and reject
+unsupported versions. A future breaking format needs a reader or migration
+for earlier versions. Website cookies and evictable caches stay on the device.
+
+Import stages the files, validates their names, references and checksums, and
+shows counts and size for confirmation. After confirmation it builds a separate
+database and settings store. A single committed pointer selects the replacement
+on next launch. Cancellation and validation failures keep the active library.

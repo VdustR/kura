@@ -48,10 +48,18 @@ import java.io.IOException
 class KuraApplication :
     Application(),
     SingletonImageLoader.Factory,
-    DownloadDependenciesProvider {
+    DownloadDependenciesProvider,
+    com.vdustr.kura.core.network.BrowserPreferenceOwner {
 
-    private val prefs by lazy {
-        getSharedPreferences("kura_prefs", MODE_PRIVATE)
+    internal val generation by lazy {
+        getSharedPreferences("library", MODE_PRIVATE).getString("generation", "").orEmpty()
+    }
+    internal fun storeName(base: String, id: String = generation) = if (id.isEmpty()) base else "$base-$id"
+    internal fun vaultDir(id: String = generation) = filesDir.resolve(storeName("vault", id))
+    override val browserPreferenceName get() = storeName("browser")
+
+    internal val prefs by lazy {
+        getSharedPreferences(storeName("kura_prefs"), MODE_PRIVATE)
     }
 
     val networkPolicy by lazy { AndroidNetworkPolicyChecker(this) }
@@ -70,7 +78,19 @@ class KuraApplication :
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             for (limit in cacheLimits) imageCache.enforceLimit(limit * 1024L * 1024)
         }
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { postDownloadManager.resumePending() }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            postDownloadManager.resumePending()
+            val library = getSharedPreferences("library", MODE_PRIVATE)
+            val previous = library.getString("previous", null)
+            if (previous != null && previous != generation && generation == library.getString("generation", null)) {
+                if (vaultDir(previous).deleteRecursively()) {
+                    deleteDatabase(storeName("kura.db", previous))
+                    deleteSharedPreferences(storeName("kura_prefs", previous))
+                    deleteSharedPreferences(storeName("browser", previous))
+                    library.edit().remove("previous").apply()
+                }
+            }
+        }
         cacheLimits.trySend(cacheLimitMiB)
     }
 
@@ -142,11 +162,11 @@ class KuraApplication :
     }
 
     override val database: KuraDatabase by lazy {
-        KuraDatabase.build(this)
+        KuraDatabase.build(this, storeName("kura.db"))
     }
 
     override val vaultStorage: VaultStorage by lazy {
-        VaultStorage(this).apply { ensureNoMedia() }
+        VaultStorage(vaultDir()).apply { ensureNoMedia() }
     }
 
     val postDownloadManager: PostDownloadManager by lazy {
@@ -208,52 +228,104 @@ class KuraApplication :
     }
 
     override suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File =
-        withContext(Dispatchers.IO) {
-            transfers.run(task.sourceUrl) {
-                val disk = imageLoader.diskCache
-                fun save(input: java.io.InputStream, mime: String?): File {
-                    val extension = when (mime?.substringBefore(';')?.lowercase()) {
-                        "image/png" -> "png"
-                        "image/webp" -> "webp"
-                        "image/gif" -> "gif"
-                        "video/mp4" -> "mp4"
-                        else -> android.net.Uri.parse(item.url).lastPathSegment
-                            ?.substringAfterLast('.')?.lowercase()
-                            ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif", "mp4", "avif") } ?: "jpg"
-                    }
-                    return vaultStorage.writeMediaAtomically(
-                        SiteId.valueOf(task.siteId),
-                        task.postId,
-                        item.itemIndex,
-                        item.mediaId,
-                        extension,
-                        input,
-                    )
-                }
-                disk?.openSnapshot(item.url)?.use { snapshot ->
-                    return@run disk.fileSystem.read(snapshot.data) { save(inputStream(), null) }
-                }
-                val uri = android.net.Uri.parse(task.sourceUrl)
-                val headers = NetworkHeaders.Builder()
-                    .set(RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN, "${uri.scheme}://${uri.authority}/")
-                    .set(RefererPolicyInterceptor.HEADER_REFERER_POLICY, item.refererPolicy).build()
-                val request = ImageRequest.Builder(this@KuraApplication).data(item.url).httpHeaders(headers).build()
-                val options = Options(context = this@KuraApplication, diskCacheKey = item.url, extras = request.extras)
-                suspend fun fetch(browser: Boolean): SourceFetchResult {
-                    val data = if (browser) BrowserImageRequest(item.url, task.sourceUrl) else item.url.toUri()
-                    val fetcher = imageLoader.components.newFetcher(data, options, imageLoader)?.first
-                    return fetcher?.fetch() as? SourceFetchResult
-                        ?: throw IOException("No media source")
-                }
-                val result = try {
-                    fetch(item.fetchViaBrowser == true)
-                } catch (failure: IOException) {
-                    if (item.fetchViaBrowser != null) throw failure
-                    fetch(true)
-                }
-                result.source.use { save(it.source().inputStream(), result.mimeType) }
+        withOriginal(task.sourceUrl, item.url, item.refererPolicy, item.fetchViaBrowser) { input, mime ->
+            val extension = when (mime?.substringBefore(';')?.lowercase()) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                "video/mp4" -> "mp4"
+                else -> android.net.Uri.parse(item.url).lastPathSegment
+                    ?.substringAfterLast('.')?.lowercase()
+                    ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif", "mp4", "avif") } ?: "jpg"
+            }
+            vaultStorage.writeMediaAtomically(
+                SiteId.valueOf(task.siteId),
+                task.postId,
+                item.itemIndex,
+                item.mediaId,
+                extension,
+                input,
+            )
+        }
+
+    suspend fun copyOriginal(
+        summary: com.vdustr.kura.core.model.PostSummary,
+        item: com.vdustr.kura.core.model.MediaItem,
+        out: java.io.OutputStream,
+    ) {
+        val local = vaultStorage.findLocalMediaFile(summary.siteId, summary.id, item.id)
+        if (local != null) {
+            withContext(Dispatchers.IO) { local.inputStream().use { it.copyTo(out) } }
+        } else {
+            withOriginal(summary.url, item.url, item.refererPolicy.name, item.fetchViaBrowser) { stream, _ ->
+                stream.copyTo(out)
             }
         }
+    }
+
+    suspend fun warmOriginal(
+        summary: com.vdustr.kura.core.model.PostSummary,
+        item: com.vdustr.kura.core.model.MediaItem,
+    ) {
+        if (vaultStorage.findLocalMediaFile(summary.siteId, summary.id, item.id) != null) return
+        withOriginal(summary.url, item.url, item.refererPolicy.name, item.fetchViaBrowser, onCached = {
+            Unit
+        }) { input, _ ->
+            val disk = requireNotNull(imageLoader.diskCache)
+            if (disk.openSnapshot(item.url)?.use { true } != true) {
+                val editor = disk.openEditor(item.url) ?: throw IOException("快取無法寫入")
+                try {
+                    disk.fileSystem.write(editor.data) { input.copyTo(outputStream()) }
+                    editor.commit()
+                } catch (failure: Exception) {
+                    editor.abort()
+                    throw failure
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withOriginal(
+        sourceUrl: String,
+        url: String,
+        policy: String,
+        browserMode: Boolean?,
+        onCached: (() -> T)? = null,
+        save: (java.io.InputStream, String?) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        transfers.run(sourceUrl) {
+            val disk = imageLoader.diskCache
+            disk?.openSnapshot(url)?.use { snapshot ->
+                if (onCached != null) return@run onCached()
+                return@run disk.fileSystem.read(snapshot.data) { save(inputStream(), null) }
+            }
+            val uri = android.net.Uri.parse(sourceUrl)
+            val headers = NetworkHeaders.Builder()
+                .set(RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN, "${uri.scheme}://${uri.authority}/")
+                .set(RefererPolicyInterceptor.HEADER_REFERER_POLICY, policy).build()
+            val request = ImageRequest.Builder(this@KuraApplication).data(url).httpHeaders(headers).build()
+            val options = Options(context = this@KuraApplication, diskCacheKey = url, extras = request.extras)
+            suspend fun fetch(browser: Boolean): SourceFetchResult {
+                val data = if (browser) BrowserImageRequest(url, sourceUrl) else url.toUri()
+                val fetcher = imageLoader.components.newFetcher(data, options, imageLoader)?.first
+                return fetcher?.fetch() as? SourceFetchResult
+                    ?: throw IOException("No media source")
+            }
+            val result = try {
+                fetch(browserMode == true)
+            } catch (failure: IOException) {
+                if (browserMode != null) throw failure
+                fetch(true)
+            }
+            result.source.use { image ->
+                val cachedFile = image.fileOrNull()
+                if (onCached != null && cachedFile != null && cachedFile.parent == disk?.directory) {
+                    return@run onCached()
+                }
+                save(image.source().inputStream(), result.mimeType)
+            }
+        }
+    }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader
 }

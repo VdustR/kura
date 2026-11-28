@@ -15,6 +15,36 @@ import org.junit.Test
 
 class V2phSourceTest {
     @Test
+    fun `unexpected empty pages preserve earlier photos and offer the failed page`() = runTest {
+        val album = "https://www.v2ph.com/album/example.html"
+        val calls = mutableListOf<String>()
+        val fetcher = object : BrowserPageFetcher {
+            override suspend fun extractRenderedPage(
+                url: String,
+                maxWaitMs: Long,
+                collectJkfGallery: Boolean,
+            ): BrowserPageResult {
+                calls.add(url)
+                if (url != album) return BrowserPageResult.Success(url, "", emptyList())
+                return BrowserPageResult.Success(
+                    url,
+                    "",
+                    listOf("https://cdn.v2ph.com/photo.jpg"),
+                    listOf(BrowserLink("$album?page=2", "2"), BrowserLink("$album?page=3", "3")),
+                )
+            }
+        }
+        val source = V2phSource(fetcher, DefaultMediaResolver())
+        val summary = PostSummary("example", SiteId.V2PH, "all", "Test", "", album)
+        val partial = (source.fetchPostDetail(summary) as SourceResult.Success).data
+        assertEquals(1, partial.mediaItems.size)
+        assertEquals("$album?page=2", partial.inspectionUrl)
+        assertEquals(listOf(album, "$album?page=2"), calls)
+        val failed = source.fetchPostDetail(summary.copy(url = "$album?page=2")) as SourceResult.Failure
+        assertEquals("$album?page=2", (failed.error as FetchFailure.VerificationRequired).verificationUrl)
+    }
+
+    @Test
     fun `an enabled directory only follows its own numbered pages and keeps the album identity`() = runTest {
         val base = "https://www.v2ph.com"
         val listing = "$base/category/magazine"

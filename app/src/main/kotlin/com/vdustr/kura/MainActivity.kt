@@ -106,14 +106,59 @@ class MainActivity : ComponentActivity() {
                         app.networkPolicy.eligibility(prefetchMode)
                     }.collectAsState(initial = false).value
                 }
-                if (settingsOpen) {
-                    ReadingSettings(cacheMiB, prefetchMode, { limit ->
-                        app.setCacheLimit(limit)
-                        cacheMiB = limit
-                    }, { mode ->
-                        app.setPrefetchMode(mode)
-                        prefetchMode = mode
-                    }, { settingsOpen = false })
+                var orderOpen by remember { mutableStateOf(false) }
+                var backupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                if (backupOpen) BackupDialog(app) { backupOpen = false }
+                if (orderOpen) {
+                    com.vdustr.kura.feature.feed.SiteOrderDialog(
+                        orderedSites = orderedSites,
+                        hiddenSites = hiddenSites,
+                        onHiddenSitesChange = { next ->
+                            app.hiddenSites = next
+                            hiddenSites = next
+                            if (feedUiState.selectedSite in
+                                next
+                            ) {
+                                feedViewModel.selectSite(orderedSites.first { it !in next })
+                            }
+                        },
+                        onMove = { from, to ->
+                            orderedSites = com.vdustr.kura.feature.feed.moveSite(orderedSites, from, to)
+                            app.customSiteOrder = orderedSites
+                        },
+                        onReset = {
+                            orderedSites = SiteId.entries.filter { it in siteSources }
+                            app.customSiteOrder = orderedSites
+                            hiddenSites = orderedSites.filter { it.v2phDirectory != null }.toSet()
+                            app.hiddenSites = hiddenSites
+                            if (feedUiState.selectedSite in
+                                hiddenSites
+                            ) {
+                                feedViewModel.selectSite(orderedSites.first { it !in hiddenSites })
+                            }
+                        },
+                        onDismiss = { orderOpen = false },
+                    )
+                }
+                if (settingsOpen && !backupOpen && !orderOpen) {
+                    ReadingSettings(
+                        cacheMiB, prefetchMode, { limit ->
+                            app.setCacheLimit(limit)
+                            cacheMiB = limit
+                        }, { mode ->
+                            app.setPrefetchMode(mode)
+                            prefetchMode = mode
+                        }, onOrder = { orderOpen = true }, onBackup = { backupOpen = true },
+                        reverse = viewerReverseHorizontal, onReverse = { reverse ->
+                            viewerReverseHorizontal = reverse
+                            app.viewerReverseHorizontal = reverse
+                        },
+                        pttMin = pttMinPushCount, onPttMin = { value ->
+                            pttMinPushCount = value
+                            app.pttMinPushCount = value
+                            if (feedUiState.selectedSite == SiteId.PTT_BEAUTY) feedViewModel.refresh()
+                        }, onDismiss = { settingsOpen = false },
+                    )
                 }
 
                 val verificationLauncher = rememberLauncherForActivityResult(
@@ -132,11 +177,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val cacheJobs by remember {
+                    PostCacheWorker.observe(this@MainActivity)
+                }.collectAsState(initial = emptyList())
+                val cacheStates = remember(cacheJobs) {
+                    cacheJobs.sortedBy { if (it.state.isFinished) 0 else 1 }.associate {
+                        it.tags.first { tag -> tag.startsWith("post:") } to it.state.name
+                    }
+                }
                 when (val screen = currentScreen) {
                     is AppScreen.Feed -> {
                         val archives by remember { app.database.downloadDao().observeActiveTasks() }
                             .collectAsState(initial = emptyList())
                         FeedScreen(
+                            cacheJobs = cacheStates,
+                            onCachePost = { post -> PostCacheWorker.enqueue(this@MainActivity, post) },
                             archiveProgress = remember(archives) {
                                 archives.associate { it.postKey to (it.completedCount to it.totalCount) }
                             },
@@ -150,24 +205,6 @@ class MainActivity : ComponentActivity() {
                             prefetchAllowed = prefetchAllowed,
                             orderedSites = orderedSites,
                             hiddenSites = hiddenSites,
-                            onHiddenSitesChange = { next ->
-                                app.hiddenSites = next
-                                hiddenSites = next
-                                if (feedUiState.selectedSite in
-                                    next
-                                ) {
-                                    feedViewModel.selectSite(orderedSites.first { it !in next })
-                                }
-                            },
-                            onSiteOrderChange = { next ->
-                                orderedSites = next
-                                app.customSiteOrder = next
-                            },
-                            pttMinPushCount = pttMinPushCount,
-                            onPttMinPushCountChange = { next ->
-                                pttMinPushCount = next
-                                app.pttMinPushCount = next
-                            },
                             siteScrollState = siteScrollState,
                             gridState = feedGridStates.getOrPut(feedUiState.selectedSite) { LazyGridState() },
                             onPostClick = { post ->
@@ -243,7 +280,13 @@ class MainActivity : ComponentActivity() {
                         val download by remember(screen.summary.siteId, screen.summary.id) {
                             app.database.downloadDao().observeTask("${screen.summary.siteId.name}:${screen.summary.id}")
                         }.collectAsState(initial = null)
+                        val saveImage = rememberSaveOriginal(app, screen.summary)
                         ReaderScreen(
+                            onCachePending = { PostCacheWorker.enqueue(this@MainActivity, screen.summary) },
+                            cachePending =
+                            cacheStates["post:${screen.summary.siteId.name}:${screen.summary.id}"] in
+                                setOf("RUNNING", "ENQUEUED", "BLOCKED"),
+                            onSaveImage = saveImage,
                             archiveProgress = download?.let { it.completedCount to it.totalCount },
                             archiveActive = download?.status in setOf("QUEUED", "DOWNLOADING"),
                             archiveStatus = when (download?.status) {

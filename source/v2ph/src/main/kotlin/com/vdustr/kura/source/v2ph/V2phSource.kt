@@ -78,7 +78,7 @@ class V2phSource(
                         FetchFailure.VerificationRequired(
                             siteId = siteId,
                             verificationUrl = url,
-                            reason = "v2ph 需要透過內建瀏覽器完成 Cloudflare 驗證後才能瀏覽相簿",
+                            reason = "未取得相簿列表，可開啟原頁查看網站訊息。",
                         ),
                     )
                 } else {
@@ -125,6 +125,7 @@ class V2phSource(
         val visited = mutableSetOf<Int>()
         val images = sortedMapOf<Int, List<String>>()
         var body = ""
+        var inspectionUrl: String? = null
         var encounteredVip = false
         while (pending.isNotEmpty() && visited.size < 500) {
             val number = pending.firstKey()
@@ -132,15 +133,28 @@ class V2phSource(
             visited.add(number)
             when (val page = browserPageFetcher.extractRenderedPage(url, maxWaitMs = 20_000L)) {
                 BrowserPageResult.Unavailable -> return SourceResult.Failure(FetchFailure.WebViewUnavailable)
-                is BrowserPageResult.Error -> return SourceResult.Failure(FetchFailure.NetworkError(page.message))
+                is BrowserPageResult.Error -> {
+                    if (images.values.all {
+                            it.isEmpty()
+                        }
+                    ) {
+                        return SourceResult.Failure(FetchFailure.NetworkError(page.message))
+                    }
+                    inspectionUrl = url
+                    break
+                }
                 is BrowserPageResult.VerificationRequired -> {
                     if (images.values.all { it.isEmpty() }) {
                         return SourceResult.Failure(FetchFailure.VerificationRequired(siteId, url, page.reason))
                     }
+                    inspectionUrl = url
                     break
                 }
                 is BrowserPageResult.Success -> {
-                    if (pageNumber(page.finalUrl) != number) continue
+                    if (pageNumber(page.finalUrl) != number || (!page.restricted && page.imageUrls.isEmpty())) {
+                        inspectionUrl = url
+                        break
+                    }
                     if (body.isBlank()) body = page.text
                     val covers = page.links.filter { link ->
                         val path = link.url.toHttpUrlOrNull()?.encodedPath
@@ -170,11 +184,19 @@ class V2phSource(
             if (seen.add(item.url)) media.add(item.copy(id = "${summary.id}-${media.size}", fetchViaBrowser = true))
         }
         if (media.isEmpty()) {
+            inspectionUrl?.let {
+                return SourceResult.Failure(FetchFailure.VerificationRequired(siteId, it, "未取得相簿圖片，可開啟原頁查看網站訊息。"))
+            }
             val reason = if (encounteredVip) "此相簿需要 VIP，目前沒有可讀取的圖片。" else "此相簿沒有可讀取的圖片"
             return SourceResult.Failure(FetchFailure.ParseError(reason))
         }
         return SourceResult.Success(
-            PostDetail(summary.withFallbackCover(media.first()).copy(imageCountHint = media.size), body, media),
+            PostDetail(
+                summary.withFallbackCover(media.first()).copy(imageCountHint = media.size),
+                body,
+                media,
+                inspectionUrl = inspectionUrl,
+            ),
         )
     }
 

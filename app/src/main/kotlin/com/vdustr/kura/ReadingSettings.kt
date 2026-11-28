@@ -34,6 +34,12 @@ internal fun ReadingSettings(
     mode: NetworkPrefetchMode,
     onCacheChange: (Int) -> Unit,
     onModeChange: (NetworkPrefetchMode) -> Unit,
+    onOrder: () -> Unit,
+    onBackup: () -> Unit,
+    reverse: Boolean,
+    onReverse: (Boolean) -> Unit,
+    pttMin: Int,
+    onPttMin: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -41,9 +47,17 @@ internal fun ReadingSettings(
     val valid = KuraHttpClientFactory.validUserAgent(userAgent)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("閱讀設定") },
+        title = { Text("設定") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                TextButton(onClick = onOrder) { Text("來源排序與顯示") }
+                Text("PTT 表特最低推文分數")
+                com.vdustr.kura.feature.feed.PttPushFilterBar(pttMin, onPttMin)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("由右向左翻頁", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = reverse, onCheckedChange = onReverse)
+                }
+                TextButton(onClick = onBackup) { Text("資料備份與還原") }
                 Text("圖片快取上限", style = MaterialTheme.typography.titleSmall)
                 Text("調低後會清理較少使用的快取，已封存的圖片會保留。")
                 Column(Modifier.selectableGroup()) {

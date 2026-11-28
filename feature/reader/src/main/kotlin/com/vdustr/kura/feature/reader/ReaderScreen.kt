@@ -137,6 +137,9 @@ fun ReaderScreen(
     archiveProgress: Pair<Int, Int>? = null,
     archiveActive: Boolean = false,
     archiveStatus: String = "",
+    onCachePending: (() -> Unit)? = null,
+    cachePending: Boolean = false,
+    onSaveImage: ((MediaItem) -> Unit)? = null,
     onArchivePost: ((PostDetail) -> Unit)? = null,
     isReverseHorizontal: Boolean = false,
     onToggleReverseHorizontal: (() -> Unit)? = null,
@@ -221,6 +224,11 @@ fun ReaderScreen(
                             actions = {
                                 IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
                                 val currentDetail = uiState.detail
+                                if (currentDetail == null && !isOfflineVault && onCachePending != null) {
+                                    IconButton(enabled = !cachePending, onClick = onCachePending) {
+                                        Icon(Icons.Default.Download, if (cachePending) "已排隊" else "整篇快取")
+                                    }
+                                }
                                 if (!isOfflineVault &&
                                     currentDetail != null &&
                                     onArchivePost != null &&
@@ -293,6 +301,11 @@ fun ReaderScreen(
                                 }, modifier = Modifier.fillMaxWidth())
                             }
                         }
+                        uiState.detail?.inspectionUrl?.let { url ->
+                            androidx.compose.material3.TextButton(onClick = {
+                                onOpenInWebView(url, uiState.summary.siteId.displayName, "部分頁面未取得圖片")
+                            }) { Text("部分頁面未取得圖片 · 查看原頁") }
+                        }
                         if (!isOfflineVault && uiState.detail?.gallerySettled == false) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -333,6 +346,7 @@ fun ReaderScreen(
                             val failure = uiState.failure!!
                             ReaderFailureView(
                                 failure = failure,
+                                sourceUrl = uiState.summary.url,
                                 onRetry = { viewModel.loadDetail() },
                                 onVerify = { url, reason ->
                                     onOpenInWebView(url, uiState.summary.siteId.displayName, reason)
@@ -405,6 +419,7 @@ fun ReaderScreen(
                 allowAhead = prefetchAllowed || isOfflineVault,
                 mediaItems = mediaItems,
                 initialPage = initialPage,
+                onSaveImage = onSaveImage,
                 siteId = uiState.summary.siteId,
                 postId = uiState.summary.id,
                 sourceUrl = uiState.summary.url,
@@ -630,6 +645,7 @@ private fun FullscreenMediaViewer(
     animatedVisibilityScope: AnimatedVisibilityScope,
     onPageChanged: (Int) -> Unit,
     onRetryItem: (String) -> Unit,
+    onSaveImage: ((MediaItem) -> Unit)?,
     onCopyUrl: () -> Unit,
     onOpenInWebView: () -> Unit,
     onDismiss: () -> Unit,
@@ -789,6 +805,11 @@ private fun FullscreenMediaViewer(
                         ),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
+                }
+                if (currentItem != null && onSaveImage != null) {
+                    IconButton(onClick = { onSaveImage(currentItem) }) {
+                        Icon(Icons.Default.Download, "另存這張圖片", tint = Color.White)
+                    }
                 }
                 IconButton(onClick = onCopyUrl) {
                     Icon(
@@ -963,6 +984,7 @@ private fun MediaErrorCard(item: MediaItem, onRetry: () -> Unit, modifier: Modif
 
 @Composable
 private fun ReaderFailureView(
+    sourceUrl: String,
     failure: FetchFailure,
     onRetry: () -> Unit,
     onVerify: (url: String, reason: String) -> Unit,
@@ -988,7 +1010,7 @@ private fun ReaderFailureView(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(onClick = { onVerify(failure.verificationUrl, failure.reason) }) {
-                        Text("使用內建瀏覽器驗證")
+                        Text("用內建瀏覽器查看")
                     }
                 }
                 is FetchFailure.HttpError -> {
@@ -1017,6 +1039,11 @@ private fun ReaderFailureView(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(onClick = onRetry) { Text("重試") }
+                }
+            }
+            if (failure !is FetchFailure.VerificationRequired && failure != FetchFailure.WebViewUnavailable) {
+                OutlinedButton(onClick = { onVerify(sourceUrl, "請查看網站訊息，完成後可返回重試。") }) {
+                    Text("用內建瀏覽器查看")
                 }
             }
         }

@@ -7,6 +7,10 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+interface BrowserPreferenceOwner {
+    val browserPreferenceName: String
+}
+
 object KuraHttpClientFactory {
 
     const val KURA_USER_AGENT = "Kura/Android"
@@ -14,7 +18,10 @@ object KuraHttpClientFactory {
     @Volatile
     private var defaultUserAgent: String? = null
 
-    private fun preferences(context: Context) = context.getSharedPreferences("browser", Context.MODE_PRIVATE)
+    private fun preferences(context: Context) = context.getSharedPreferences(
+        (context.applicationContext as? BrowserPreferenceOwner)?.browserPreferenceName ?: "browser",
+        Context.MODE_PRIVATE,
+    )
 
     fun customUserAgent(context: Context): String = preferences(context).getString("userAgent", "").orEmpty()
 

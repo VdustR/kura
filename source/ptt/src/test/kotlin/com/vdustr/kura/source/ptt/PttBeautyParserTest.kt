@@ -73,6 +73,7 @@ class PttBeautyParserTest {
                 <a href="https://i.meee.com.tw/J0AoJHF.jpg">https://i.meee.com.tw/J0AoJHF.jpg</a>
                 <a href="https://pbs.twimg.com/media/AbCdEfG.jpg">https://pbs.twimg.com/media/AbCdEfG.jpg</a>
                 --
+                Signature <a href="https://i.imgur.com/signature.jpg">signature</a>
                 <span class="f2">※ 發信站: 批踢踢實業坊(ptt.cc)</span>
                 <div class="push"><span class="push-content">: <a href="https://i.imgur.com/spam.jpg">spam</a></span></div>
             </div>

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
+import com.vdustr.kura.source.api.loadWithin
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -78,7 +79,7 @@ class FeedViewModel(
             )
         }
         boardJob = viewModelScope.launch {
-            val result = source.fetchBoardPosts(boardKey, null)
+            val result = loadWithin(35_000L) { source.fetchBoardPosts(boardKey, null) }
             ensureActive()
             _uiState.update { current ->
                 val loaded = current.copy(isLoadingInitial = false, isRefreshing = false)
@@ -103,7 +104,7 @@ class FeedViewModel(
 
         _uiState.update { it.copy(isLoadingMore = true, failure = null, appendFailed = false) }
         boardJob = viewModelScope.launch {
-            val result = source.fetchBoardPosts(boardKey, cursor)
+            val result = loadWithin(35_000L) { source.fetchBoardPosts(boardKey, cursor) }
             ensureActive()
             _uiState.update { current ->
                 when (result) {
@@ -190,7 +191,7 @@ class FeedViewModel(
                 val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
                         val result = enrichmentSemaphore.withPermit {
-                            source.fetchPostDetail(post)
+                            loadWithin(90_000L) { source.fetchPostDetail(post) }
                         }
                         ensureActive()
                         when (result) {
