@@ -28,6 +28,7 @@ class PttBeautySourceTest {
             okHttpClient = OkHttpClient(),
             mediaResolver = DefaultMediaResolver(),
             baseUrl = server.url("/").toString().trimEnd('/'),
+            minPushCountProvider = { 0 },
         )
     }
 
@@ -63,6 +64,64 @@ class PttBeautySourceTest {
         val req = server.takeRequest()
         assertEquals("/bbs/Beauty/index.html", req.path)
         assertTrue(req.getHeader("Cookie")?.contains("over18=1") == true)
+    }
+
+    @Test
+    fun `parsePushCount handles numeric boom and X values`() {
+        assertEquals(100, PttBeautyParser.parsePushCount("爆"))
+        assertEquals(-100, PttBeautyParser.parsePushCount("XX"))
+        assertEquals(-30, PttBeautyParser.parsePushCount("X3"))
+        assertEquals(55, PttBeautyParser.parsePushCount("55"))
+        assertEquals(0, PttBeautyParser.parsePushCount(""))
+    }
+
+    @Test
+    fun `fetchBoardPosts filters by minPushCount across multiple pages`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <div class="btn-group btn-group-paging">
+                    <a class="btn wide" href="/bbs/Beauty/index4000.html">&lsaquo; 上頁</a>
+                </div>
+                <div class="r-list-container">
+                    <div class="r-ent">
+                        <div class="nrec"><span class="hl f2">12</span></div>
+                        <div class="title"><a href="/bbs/Beauty/M.1.A.1.html">[正妹] Low</a></div>
+                        <div class="meta"><div class="author">u1</div><div class="date">11/28</div></div>
+                    </div>
+                    <div class="r-ent">
+                        <div class="nrec"><span class="hl f1">爆</span></div>
+                        <div class="title"><a href="/bbs/Beauty/M.2.A.2.html">[正妹] Boom</a></div>
+                        <div class="meta"><div class="author">u2</div><div class="date">11/28</div></div>
+                    </div>
+                </div>
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                <div class="r-list-container">
+                    <div class="r-ent">
+                        <div class="nrec"><span class="hl f3">52</span></div>
+                        <div class="title"><a href="/bbs/Beauty/M.3.A.3.html">[正妹] Over50</a></div>
+                        <div class="meta"><div class="author">u3</div><div class="date">11/28</div></div>
+                    </div>
+                </div>
+                """.trimIndent(),
+            ),
+        )
+
+        val filteredSource =
+            PttBeautySource(
+                okHttpClient = OkHttpClient(),
+                mediaResolver = DefaultMediaResolver(),
+                baseUrl = server.url("/").toString().trimEnd('/'),
+            )
+        val result = filteredSource.fetchBoardPosts("Beauty")
+        assertTrue(result is SourceResult.Success)
+        val page = (result as SourceResult.Success).data
+        assertEquals(listOf("M.2.A.2", "M.3.A.3"), page.items.map { it.id })
     }
 
     @Test

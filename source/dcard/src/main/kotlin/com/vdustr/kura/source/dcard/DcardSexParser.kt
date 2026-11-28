@@ -32,21 +32,24 @@ internal object DcardSexParser {
 
     fun parsePostList(rawJson: String, boardKey: String, baseUrl: String): PostPage {
         val dtos = json.decodeFromString<List<DcardPostDto>>(rawJson)
-        val items = dtos.map { dto ->
-            val firstImage = dto.mediaMeta.firstOrNull { it.url.isNotBlank() }?.url
-            PostSummary(
-                id = dto.id.toString(),
-                siteId = SiteId.DCARD_SEX,
-                boardKey = boardKey,
-                title = dto.title,
-                author = "匿名",
-                url = "${baseUrl.trimEnd('/')}/f/$boardKey/p/${dto.id}",
-                coverUrl = firstImage,
-                imageCountHint = dto.mediaMeta.count { it.url.isNotBlank() }.takeIf { it > 0 },
-                publishedAtLabel = dto.createdAt?.take(10),
-            )
-        }
         val nextCursor = dtos.lastOrNull()?.id?.toString()
+        val items =
+            dtos
+                .filter { dto -> dto.mediaMeta.any { it.url.isNotBlank() } }
+                .map { dto ->
+                    val firstImage = dto.mediaMeta.firstOrNull { it.url.isNotBlank() }?.url
+                    PostSummary(
+                        id = dto.id.toString(),
+                        siteId = SiteId.DCARD_SEX,
+                        boardKey = boardKey,
+                        title = dto.title,
+                        author = "匿名",
+                        url = "${baseUrl.trimEnd('/')}/f/$boardKey/p/${dto.id}",
+                        coverUrl = firstImage,
+                        imageCountHint = dto.mediaMeta.count { it.url.isNotBlank() }.takeIf { it > 0 },
+                        publishedAtLabel = dto.createdAt?.take(10),
+                    )
+                }
         return PostPage(items = items, nextCursor = nextCursor)
     }
 

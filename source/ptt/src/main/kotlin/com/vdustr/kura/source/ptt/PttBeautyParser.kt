@@ -32,6 +32,7 @@ object PttBeautyParser {
                 val title = link.text().trim()
                 val author = child.selectFirst("div.meta div.author")?.text()?.trim().orEmpty().ifEmpty { "-" }
                 val dateLabel = child.selectFirst("div.meta div.date")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                val pushCount = parsePushCount(child.selectFirst("div.nrec")?.text())
 
                 posts.add(
                     PostSummary(
@@ -42,6 +43,7 @@ object PttBeautyParser {
                         author = author,
                         url = fullUrl,
                         publishedAtLabel = dateLabel,
+                        pushCount = pushCount,
                     ),
                 )
             }
@@ -101,6 +103,18 @@ object PttBeautyParser {
             bodyText = bodyText,
             mediaItems = mediaItems,
         )
+    }
+
+    internal fun parsePushCount(raw: String?): Int {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return 0
+        if (text == "爆") return 100
+        if (text == "XX") return -100
+        if (text.startsWith("X") && text.length >= 2) {
+            val digit = text.substring(1).toIntOrNull() ?: return -10
+            return -digit * 10
+        }
+        return text.toIntOrNull() ?: 0
     }
 
     internal fun isOver18Gate(finalUrl: String, html: String): Boolean {

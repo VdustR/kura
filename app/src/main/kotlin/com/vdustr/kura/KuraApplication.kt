@@ -36,6 +36,16 @@ class KuraApplication :
     SingletonImageLoader.Factory,
     DownloadDependenciesProvider {
 
+    private val prefs by lazy {
+        getSharedPreferences("kura_prefs", MODE_PRIVATE)
+    }
+
+    var pttMinPushCount: Int
+        get() = prefs.getInt("ptt_min_push_count", PttBeautySource.DEFAULT_MIN_PUSH_COUNT)
+        set(value) {
+            prefs.edit().putInt("ptt_min_push_count", value.coerceIn(0, 100)).apply()
+        }
+
     override val okHttpClient: OkHttpClient by lazy {
         KuraHttpClientFactory.create(context = this)
     }
@@ -66,6 +76,7 @@ class KuraApplication :
                 PttBeautySource(
                     okHttpClient = okHttpClient,
                     mediaResolver = mediaResolver,
+                    minPushCountProvider = { pttMinPushCount },
                 ),
             )
             register(

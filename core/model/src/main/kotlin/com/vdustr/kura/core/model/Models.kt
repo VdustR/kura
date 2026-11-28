@@ -29,6 +29,7 @@ data class PostSummary(
     val coverUrl: String? = null,
     val imageCountHint: Int? = null,
     val publishedAtLabel: String? = null,
+    val pushCount: Int? = null,
 )
 
 @Serializable

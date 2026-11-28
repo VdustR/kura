@@ -22,6 +22,7 @@ class PttBeautySource(
     private val mediaResolver: MediaResolver,
     private val baseUrl: String = "https://www.ptt.cc",
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val minPushCountProvider: () -> Int = { DEFAULT_MIN_PUSH_COUNT },
 ) : SiteSource {
 
     override val siteId: SiteId = SiteId.PTT_BEAUTY
@@ -36,25 +37,63 @@ class PttBeautySource(
     )
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
-        val targetUrl = if (cursor != null) {
-            PttBeautyParser.resolveUrl(baseUrl, cursor)
-        } else {
-            "${baseUrl.trimEnd('/')}/bbs/$boardKey/index.html"
-        }
+        val minPush = minPushCountProvider().coerceAtLeast(0)
+        var currentCursor = cursor
+        val accumulated = mutableListOf<PostSummary>()
+        val seenIds = HashSet<String>()
+        var pagesFetched = 0
 
-        return fetchHtml(targetUrl) { finalUrl, html ->
-            if (PttBeautyParser.isOver18Gate(finalUrl, html)) {
-                SourceResult.Failure(
-                    FetchFailure.VerificationRequired(
-                        siteId = siteId,
-                        verificationUrl = targetUrl,
-                        reason = "PTT 表特板需要完成 18 歲年齡確認",
-                    ),
-                )
-            } else {
-                SourceResult.Success(PttBeautyParser.parseBoardPage(html, boardKey, baseUrl))
+        while (pagesFetched < MAX_FILTER_PAGES) {
+            val targetUrl =
+                if (currentCursor != null) {
+                    PttBeautyParser.resolveUrl(baseUrl, currentCursor)
+                } else {
+                    "${baseUrl.trimEnd('/')}/bbs/$boardKey/index.html"
+                }
+
+            val pageResult =
+                fetchHtml(targetUrl) { finalUrl, html ->
+                    if (PttBeautyParser.isOver18Gate(finalUrl, html)) {
+                        SourceResult.Failure(
+                            FetchFailure.VerificationRequired(
+                                siteId = siteId,
+                                verificationUrl = targetUrl,
+                                reason = "PTT 表特板需要完成 18 歲年齡確認",
+                            ),
+                        )
+                    } else {
+                        SourceResult.Success(PttBeautyParser.parseBoardPage(html, boardKey, baseUrl))
+                    }
+                }
+
+            when (pageResult) {
+                is SourceResult.Failure -> return if (accumulated.isEmpty()) {
+                    pageResult
+                } else {
+                    SourceResult.Success(PostPage(items = accumulated, nextCursor = currentCursor))
+                }
+                is SourceResult.Success -> {
+                    val parsed = pageResult.data
+                    val filtered =
+                        if (minPush <= 0) {
+                            parsed.items
+                        } else {
+                            parsed.items.filter { (it.pushCount ?: 0) >= minPush }
+                        }
+                    for (item in filtered) {
+                        if (seenIds.add(item.id)) {
+                            accumulated.add(item)
+                        }
+                    }
+                    currentCursor = parsed.nextCursor
+                    pagesFetched++
+                    if (minPush <= 0 || accumulated.size >= MIN_FILTERED_ITEMS || currentCursor == null) {
+                        return SourceResult.Success(PostPage(items = accumulated, nextCursor = currentCursor))
+                    }
+                }
             }
         }
+        return SourceResult.Success(PostPage(items = accumulated, nextCursor = currentCursor))
     }
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
@@ -106,5 +145,11 @@ class PttBeautySource(
         } catch (e: Exception) {
             SourceResult.Failure(FetchFailure.ParseError(e.message ?: "Parse error"))
         }
+    }
+
+    companion object {
+        const val DEFAULT_MIN_PUSH_COUNT = 50
+        private const val MAX_FILTER_PAGES = 5
+        private const val MIN_FILTERED_ITEMS = 8
     }
 }
