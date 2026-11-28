@@ -23,19 +23,46 @@ class PostDownloadManager(
 
     private val enqueueLock = kotlinx.coroutines.sync.Mutex()
 
-    suspend fun enqueuePostDownload(detail: PostDetail) = enqueueLock.withLock {
-        enqueue(detail)
+    suspend fun requestArchive(summary: com.vdustr.kura.core.model.PostSummary, detail: PostDetail? = null) =
+        enqueueLock.withLock {
+            val key = postKey(summary.siteId, summary.id)
+            val existing = dao.getTask(key)
+            if (existing?.status in setOf("QUEUED", "DOWNLOADING", "COMPLETED")) return@withLock
+            val now = System.currentTimeMillis()
+            if (existing != null) {
+                dao.upsertTask(existing.copy(status = DownloadStatus.QUEUED.name, updatedAtMs = now))
+            } else if (detail != null && detail.mediaItems.isNotEmpty()) {
+                saveDetail(detail)
+            } else {
+                dao.upsertTask(
+                    DownloadTaskEntity(
+                        key, summary.siteId.name, summary.boardKey, summary.id, summary.title, summary.url,
+                        summary.coverUrl, 0, 0, DownloadStatus.QUEUED.name, now, now, summary.coverFetchViaBrowser,
+                    ),
+                )
+            }
+            scheduleWorker(key, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        }
+
+    suspend fun pause(postKey: String) = enqueueLock.withLock {
+        if (dao.pause(postKey) > 0) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                WorkManager.getInstance(context).cancelUniqueWork("kura_dl_$postKey").result.get()
+            }
+        }
     }
 
-    private suspend fun enqueue(detail: PostDetail) {
+    suspend fun prepareIfActive(detail: PostDetail) = enqueueLock.withLock {
+        val key = postKey(detail.summary.siteId, detail.summary.id)
+        val task = dao.getTask(key)
+        if (task?.status == DownloadStatus.QUEUED.name && task.totalCount == 0) saveDetail(detail)
+    }
+
+    private suspend fun saveDetail(detail: PostDetail) {
         val summary = detail.summary
         val postKey = postKey(summary.siteId, summary.id)
         val now = System.currentTimeMillis()
         val existing = dao.getTask(postKey)
-        if (existing?.status == DownloadStatus.DOWNLOADING.name || existing?.status == DownloadStatus.QUEUED.name) {
-            scheduleWorker(postKey)
-            return
-        }
         val existingItems = dao.getItemsForTask(postKey).associateBy { it.mediaId }
 
         val items = detail.mediaItems.mapIndexed { index, media ->
@@ -85,30 +112,16 @@ class PostDownloadManager(
             ),
             items,
         )
-
-        if (status != DownloadStatus.COMPLETED.name) {
-            scheduleWorker(postKey)
-        }
     }
 
     suspend fun resumePending() {
         dao.observeActiveTasks().first().forEach { scheduleWorker(it.postKey) }
     }
 
-    suspend fun retryFailedItems(postKey: String) {
-        val task = dao.getTask(postKey) ?: return
-        val items = dao.getItemsForTask(postKey)
-        for (item in items) {
-            if (item.status == DownloadStatus.FAILED.name) {
-                dao.updateItemStatus(item.itemKey, DownloadStatus.QUEUED.name, null, null)
-            }
-        }
-        dao.upsertTask(
-            task.copy(
-                status = DownloadStatus.QUEUED.name,
-                updatedAtMs = System.currentTimeMillis(),
-            ),
-        )
+    suspend fun retryFailedItems(postKey: String) = enqueueLock.withLock {
+        val task = dao.getTask(postKey) ?: return@withLock
+        if (task.status !in setOf("FAILED", "PARTIAL_FAILED", "PAUSED")) return@withLock
+        dao.upsertTask(task.copy(status = DownloadStatus.QUEUED.name, updatedAtMs = System.currentTimeMillis()))
         scheduleWorker(postKey, ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 

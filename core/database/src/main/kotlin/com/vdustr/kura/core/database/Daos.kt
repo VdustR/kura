@@ -48,9 +48,13 @@ interface DownloadDao {
     fun observeTask(postKey: String): Flow<DownloadTaskEntity?>
 
     @Query(
-        "UPDATE download_tasks SET completedCount = :completed, status = :status, updatedAtMs = :now WHERE postKey = :postKey",
+        "UPDATE download_tasks SET completedCount = :completed, status = :status, updatedAtMs = :now " +
+            "WHERE postKey = :postKey AND status IN ('QUEUED','DOWNLOADING')",
     )
     suspend fun updateProgress(postKey: String, completed: Int, status: String, now: Long)
+
+    @Query("UPDATE download_tasks SET status = 'PAUSED' WHERE postKey = :key AND status IN ('QUEUED','DOWNLOADING')")
+    suspend fun pause(key: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTask(task: DownloadTaskEntity)

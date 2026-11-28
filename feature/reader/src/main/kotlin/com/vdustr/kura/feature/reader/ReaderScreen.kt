@@ -137,10 +137,8 @@ fun ReaderScreen(
     archiveProgress: Pair<Int, Int>? = null,
     archiveActive: Boolean = false,
     archiveStatus: String = "",
-    onCachePending: (() -> Unit)? = null,
-    cachePending: Boolean = false,
+    archiveAction: @Composable (PostDetail?) -> Unit,
     onSaveImage: ((MediaItem) -> Unit)? = null,
-    onArchivePost: ((PostDetail) -> Unit)? = null,
     isReverseHorizontal: Boolean = false,
     onToggleReverseHorizontal: (() -> Unit)? = null,
 ) {
@@ -223,27 +221,7 @@ fun ReaderScreen(
                             },
                             actions = {
                                 IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
-                                val currentDetail = uiState.detail
-                                if (currentDetail == null && !isOfflineVault && onCachePending != null) {
-                                    IconButton(enabled = !cachePending, onClick = onCachePending) {
-                                        Icon(Icons.Default.Download, if (cachePending) "已排隊" else "整篇快取")
-                                    }
-                                }
-                                if (!isOfflineVault &&
-                                    currentDetail != null &&
-                                    onArchivePost != null &&
-                                    mediaItems.isNotEmpty()
-                                ) {
-                                    IconButton(
-                                        enabled = !archiveActive && archiveProgress?.first != mediaItems.size,
-                                        onClick = { onArchivePost(currentDetail) },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Download,
-                                            contentDescription = "封存下載",
-                                        )
-                                    }
-                                }
+                                if (!isOfflineVault) archiveAction(uiState.detail)
                                 IconButton(onClick = { viewModel.toggleGalleryMode() }) {
                                     Icon(
                                         imageVector = if (uiState.galleryMode == GalleryMode.WATERFALL) {
@@ -290,11 +268,11 @@ fun ReaderScreen(
                         if (archiveProgress != null) {
                             val (done, total) = archiveProgress
                             Text(
-                                "$archiveStatus · $done / $total",
+                                if (total > 0) "$archiveStatus · $done / $total" else archiveStatus,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium,
                             )
-                            if (archiveActive) {
+                            if (archiveActive && total > 0) {
                                 androidx.compose.material3.LinearProgressIndicator(progress = {
                                     done.toFloat() /
                                         total.coerceAtLeast(1)
