@@ -1,5 +1,6 @@
 package com.vdustr.kura.feature.vault
 
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +57,7 @@ import com.vdustr.kura.core.database.DownloadStatus
 import com.vdustr.kura.core.database.DownloadTaskEntity
 import com.vdustr.kura.core.download.VaultExporter
 import com.vdustr.kura.core.model.PostDetail
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val HairlineDivider = Color(0xFF252932)
@@ -73,21 +75,42 @@ fun VaultScreen(
     val scope = rememberCoroutineScope()
     var pendingExportTask by remember { mutableStateOf<DownloadTaskEntity?>(null) }
 
+    fun exportFiles(action: suspend () -> String) {
+        scope.launch {
+            val message = try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                "匯出中斷：${failure.localizedMessage}"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val createZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.comicbook+zip"),
     ) { uri ->
         val task = pendingExportTask
         pendingExportTask = null
         if (uri != null && task != null) {
-            scope.launch {
-                runCatching {
-                    val files = viewModel.getLocalFiles(task)
-                    VaultExporter.exportToZip(context.contentResolver, uri, files)
-                }.onSuccess {
-                    Toast.makeText(context, "已匯出封存檔", Toast.LENGTH_SHORT).show()
-                }.onFailure { err ->
-                    Toast.makeText(context, "匯出失敗：${err.message}", Toast.LENGTH_SHORT).show()
-                }
+            exportFiles {
+                VaultExporter.exportToZip(context.contentResolver, uri, viewModel.getLocalFiles(task))
+                "已匯出封存檔"
+            }
+        }
+    }
+    val directoryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val task = pendingExportTask
+        pendingExportTask = null
+        if (tree != null && task != null) {
+            exportFiles {
+                val count = VaultExporter.exportToDirectory(
+                    context.contentResolver,
+                    tree,
+                    viewModel.getLocalFiles(task),
+                )
+                "已匯出 $count 個檔案至所選資料夾"
             }
         }
     }
@@ -155,13 +178,18 @@ fun VaultScreen(
                             createZipLauncher.launch("${task.postId}.cbz")
                         },
                         onExportGallery = {
-                            scope.launch {
-                                val count = VaultExporter.exportToMediaStore(
-                                    context.contentResolver,
-                                    viewModel.getLocalFiles(task),
-                                    task.postId,
-                                )
-                                Toast.makeText(context, "已匯出 $count 張至相簿", Toast.LENGTH_SHORT).show()
+                            if (Build.VERSION.SDK_INT < 29) {
+                                pendingExportTask = task
+                                directoryLauncher.launch(null)
+                            } else {
+                                exportFiles {
+                                    val count = VaultExporter.exportToMediaStore(
+                                        context.contentResolver,
+                                        viewModel.getLocalFiles(task),
+                                        task.postId,
+                                    )
+                                    "已匯出 $count 個檔案至相簿"
+                                }
                             }
                         },
                         onDelete = { viewModel.deleteTask(task.postKey) },
@@ -248,7 +276,7 @@ private fun VaultTaskCard(
                     OutlinedButton(onClick = onExportGallery) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("相簿")
+                        Text(if (Build.VERSION.SDK_INT >= 29) "相簿" else "選擇資料夾")
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
