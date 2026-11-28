@@ -69,6 +69,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.size.Precision
+import com.vdustr.kura.core.model.BrowserImageRequest
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.RefererPolicy
@@ -92,7 +93,7 @@ fun FeedScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    val visiblePostIds by remember {
+    val visiblePostIds by remember(gridState) {
         derivedStateOf {
             gridState.layoutInfo.visibleItemsInfo
                 .mapNotNull { info -> info.key as? String }
@@ -106,7 +107,7 @@ fun FeedScreen(
         }
     }
 
-    val shouldLoadMore by remember {
+    val shouldLoadMore by remember(gridState) {
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -360,12 +361,18 @@ private fun PostCoverCard(post: PostSummary, isEnriching: Boolean, onClick: () -
             ) {
                 when {
                     coverUrl != null -> {
-                        val request = remember(coverUrl) {
+                        val request = remember(coverUrl, post.coverFetchViaBrowser, post.url) {
+                            val dataModel: Any = if (post.coverFetchViaBrowser) {
+                                BrowserImageRequest(url = coverUrl, refererUrl = post.url)
+                            } else {
+                                coverUrl
+                            }
                             ImageRequest.Builder(context)
-                                .data(coverUrl)
+                                .data(dataModel)
                                 .size(540, 720)
                                 .precision(Precision.INEXACT)
-                                .memoryCacheKey("thumb-$coverUrl")
+                                .memoryCacheKey(coverUrl)
+                                .diskCacheKey(coverUrl)
                                 .httpHeaders(
                                     NetworkHeaders.Builder()
                                         .set(

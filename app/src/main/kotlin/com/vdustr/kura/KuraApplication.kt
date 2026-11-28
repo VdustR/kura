@@ -19,6 +19,7 @@ import com.vdustr.kura.core.network.KuraHttpClientFactory
 import com.vdustr.kura.core.prefetch.AndroidNetworkPolicyChecker
 import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
+import com.vdustr.kura.source.api.BrowserImageResult
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.buondua.BuonduaSource
@@ -76,8 +77,12 @@ class KuraApplication :
         AndroidWebViewBrowserFetcher(this)
     }
 
+    val postDetailDiskStore by lazy {
+        FilePostDetailDiskStore(cacheDir)
+    }
+
     val sourceRegistry: SourceRegistry by lazy {
-        SourceRegistry.build {
+        SourceRegistry.build(diskStore = postDetailDiskStore) {
             register(
                 PttBeautySource(
                     okHttpClient = okHttpClient,
@@ -167,6 +172,36 @@ class KuraApplication :
             policyChecker = AndroidNetworkPolicyChecker(this),
             vaultLocator = vaultStorage,
         )
+    }
+
+    override fun readCachedMediaBytes(url: String): ByteArray? {
+        val diskCache = imageLoader.diskCache ?: return null
+        val snapshot = diskCache.openSnapshot(url) ?: return null
+        return snapshot.use {
+            runCatching {
+                diskCache.fileSystem.read(it.data) {
+                    readByteArray()
+                }
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun fetchMediaViaBrowser(url: String, refererUrl: String?): ByteArray? {
+        val result = webViewBrowserFetcher.fetchImageBytes(url, refererUrl)
+        if (result !is BrowserImageResult.Success) return null
+        val diskCache = imageLoader.diskCache
+        if (diskCache != null) {
+            runCatching {
+                val editor = diskCache.openEditor(url)
+                if (editor != null) {
+                    diskCache.fileSystem.write(editor.data) {
+                        write(result.bytes)
+                    }
+                    editor.commit()
+                }
+            }
+        }
+        return result.bytes
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader

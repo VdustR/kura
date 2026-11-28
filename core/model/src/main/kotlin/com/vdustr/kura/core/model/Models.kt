@@ -27,6 +27,7 @@ data class PostSummary(
     val author: String,
     val url: String,
     val coverUrl: String? = null,
+    val coverFetchViaBrowser: Boolean = false,
     val imageCountHint: Int? = null,
     val publishedAtLabel: String? = null,
     val pushCount: Int? = null,

@@ -438,7 +438,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                     if (!href.startsWith('http://') && !href.startsWith('https://')) continue;
                     if (seenLinks.has(href)) continue;
                     const img = a.querySelector('img');
-                    const imgSrc = img ? (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || '').trim() : '';
+                    const imgSrc = img ? (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || img.getAttribute('data-original') || '').trim() : '';
                     const label = (a.innerText || (img ? img.getAttribute('alt') : '') || '').trim();
                     if (!imgSrc && !label) continue;
                     seenLinks.add(href);

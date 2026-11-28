@@ -84,6 +84,7 @@ class JkfSource(
                             author = dto.creatorName.ifBlank { "-" },
                             url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
                             coverUrl = null,
+                            coverFetchViaBrowser = true,
                             imageCountHint = dto.imageCount,
                             publishedAtLabel = dto.publishDate?.take(10),
                         )

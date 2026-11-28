@@ -15,12 +15,12 @@ class SourceRegistry private constructor(val all: List<SiteSource>) {
 
     operator fun get(siteId: SiteId): SiteSource? = byId[siteId]
 
-    class Builder {
+    class Builder(private val diskStore: PostDetailDiskStore? = null) {
         private val sources = mutableListOf<SiteSource>()
 
         fun register(source: SiteSource, enableCache: Boolean = true): Builder = apply {
             val wrapped = if (enableCache && source !is CachingSiteSource) {
-                CachingSiteSource(delegate = source)
+                CachingSiteSource(delegate = source, diskStore = diskStore)
             } else {
                 source
             }
@@ -31,6 +31,7 @@ class SourceRegistry private constructor(val all: List<SiteSource>) {
     }
 
     companion object {
-        fun build(block: Builder.() -> Unit): SourceRegistry = Builder().apply(block).build()
+        fun build(diskStore: PostDetailDiskStore? = null, block: Builder.() -> Unit): SourceRegistry =
+            Builder(diskStore).apply(block).build()
     }
 }
