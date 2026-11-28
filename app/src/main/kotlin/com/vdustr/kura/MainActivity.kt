@@ -71,12 +71,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
                 var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Feed) }
                 val scope = rememberCoroutineScope()
+                var hiddenSites by remember { mutableStateOf(app.hiddenSites) }
                 var orderedSites by remember { mutableStateOf(app.customSiteOrder) }
 
                 val feedViewModel: FeedViewModel = viewModel(
                     factory = FeedViewModel.factory(
                         sources = siteSources,
-                        initialSite = orderedSites.firstOrNull() ?: SiteId.PTT_BEAUTY,
+                        initialSite = orderedSites.firstOrNull { it !in hiddenSites } ?: SiteId.PTT_BEAUTY,
                     ),
                 )
 
@@ -123,6 +124,16 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { settingsOpen = true },
                             prefetchAllowed = prefetchAllowed,
                             orderedSites = orderedSites,
+                            hiddenSites = hiddenSites,
+                            onHiddenSitesChange = { next ->
+                                app.hiddenSites = next
+                                hiddenSites = next
+                                if (feedUiState.selectedSite in
+                                    next
+                                ) {
+                                    feedViewModel.selectSite(orderedSites.first { it !in next })
+                                }
+                            },
                             onSiteOrderChange = { next ->
                                 orderedSites = next
                                 app.customSiteOrder = next

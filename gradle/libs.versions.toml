@@ -20,6 +20,7 @@ espresso = "3.6.1"
 spotless = "7.0.4"
 
 [libraries]
+reorderable = { module = "sh.calvin.reorderable:reorderable", version = "2.4.3" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
