@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":source:dcard"))
     implementation(project(":source:everia"))
     implementation(project(":source:buondua"))
+    implementation(project(":source:v2ph"))
     implementation(project(":feature:feed"))
     implementation(project(":feature:reader"))
     implementation(project(":feature:vault"))

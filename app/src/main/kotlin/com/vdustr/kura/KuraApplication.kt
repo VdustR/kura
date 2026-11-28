@@ -27,6 +27,7 @@ import com.vdustr.kura.source.dcard.DcardSexSource
 import com.vdustr.kura.source.everia.EveriaSource
 import com.vdustr.kura.source.jkf.JkfSource
 import com.vdustr.kura.source.ptt.PttBeautySource
+import com.vdustr.kura.source.v2ph.V2phSource
 import okhttp3.OkHttpClient
 
 class KuraApplication :
@@ -101,6 +102,12 @@ class KuraApplication :
             register(
                 BuonduaSource(
                     okHttpClient = okHttpClient,
+                    mediaResolver = mediaResolver,
+                ),
+            )
+            register(
+                V2phSource(
+                    browserPageFetcher = webViewBrowserFetcher,
                     mediaResolver = mediaResolver,
                 ),
             )

@@ -1,7 +1,14 @@
 package com.vdustr.kura.source.api
 
+data class BrowserLink(val url: String, val text: String = "", val imageUrl: String? = null)
+
 sealed interface BrowserPageResult {
-    data class Success(val finalUrl: String, val text: String, val imageUrls: List<String>) : BrowserPageResult
+    data class Success(
+        val finalUrl: String,
+        val text: String,
+        val imageUrls: List<String>,
+        val links: List<BrowserLink> = emptyList(),
+    ) : BrowserPageResult
 
     data class VerificationRequired(val url: String, val reason: String) : BrowserPageResult
 

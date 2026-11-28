@@ -14,6 +14,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.vdustr.kura.source.api.BrowserImageFetcher
 import com.vdustr.kura.source.api.BrowserImageResult
+import com.vdustr.kura.source.api.BrowserLink
 import com.vdustr.kura.source.api.BrowserPageFetcher
 import com.vdustr.kura.source.api.BrowserPageResult
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +126,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                                     finalUrl = currentHref.ifBlank { url },
                                                     text = parsed.optString("text", ""),
                                                     imageUrls = images,
+                                                    links = parseLinks(parsed),
                                                 ),
                                             )
                                             return@launch
@@ -155,6 +157,7 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                                     finalUrl = finalParsed?.optString("url", url) ?: url,
                                     text = finalParsed?.optString("text", "").orEmpty(),
                                     imageUrls = finalImages,
+                                    links = parseLinks(finalParsed),
                                 ),
                             )
                         }
@@ -426,12 +429,28 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                   }
                   const hasCdnImages = urls.some(u => /\/attachment\/|mymyatt|mymypic|imgur|meee|mopix|twimg|dcard/i.test(u));
                   const requiresLogin = !hasCdnImages && (bodyText.includes('年滿18歲') || bodyText.includes('沒有權限'));
+                  const links = [];
+                  const seenLinks = new Set();
+                  const anchors = Array.from(document.querySelectorAll('a[href]'));
+                  for (const a of anchors) {
+                    if (isUiChrome(a)) continue;
+                    const href = (a.href || '').trim();
+                    if (!href.startsWith('http://') && !href.startsWith('https://')) continue;
+                    if (seenLinks.has(href)) continue;
+                    const img = a.querySelector('img');
+                    const imgSrc = img ? (img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || '').trim() : '';
+                    const label = (a.innerText || (img ? img.getAttribute('alt') : '') || '').trim();
+                    if (!imgSrc && !label) continue;
+                    seenLinks.add(href);
+                    links.push({ url: href, text: label.slice(0, 200), imageUrl: imgSrc });
+                  }
                   return JSON.stringify({
                     url: location.href,
                     isChallenge: isChallenge,
                     requiresLogin: requiresLogin,
                     text: bodyText.slice(0, 2000),
-                    images: urls
+                    images: urls,
+                    links: links.slice(0, 120)
                   });
                 })();
         """.trimIndent()
@@ -442,6 +461,24 @@ class AndroidWebViewBrowserFetcher(private val context: Context) :
                 null
             }
             if (cont.isActive) cont.resume(unquoted)
+        }
+    }
+
+    private fun parseLinks(parsed: JSONObject?): List<BrowserLink> {
+        val arr = parsed?.optJSONArray("links") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val url = obj.optString("url").trim()
+                if (url.isBlank()) continue
+                add(
+                    BrowserLink(
+                        url = url,
+                        text = obj.optString("text").trim(),
+                        imageUrl = obj.optString("imageUrl").trim().takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
         }
     }
 }
