@@ -58,6 +58,7 @@ dependencies {
     implementation(project(":source:v2ph"))
     implementation(project(":source:cosplaytele"))
     implementation(project(":source:fourkhd"))
+    implementation(project(":source:misskon"))
     implementation(project(":feature:feed"))
     implementation(project(":feature:reader"))
     implementation(project(":feature:vault"))
