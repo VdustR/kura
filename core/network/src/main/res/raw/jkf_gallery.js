@@ -7,19 +7,22 @@
     ? /年滿18歲|沒有權限|請先登入/.test(bodyText)
     : /沒有權限|請先登入後才能/.test(article.innerText);
   const images = new Set();
+  let bodyReady = !!article && document.readyState !== "loading";
   if (article && !isChallenge && !requiresLogin) {
-    for (const img of article.querySelectorAll("img[src]:not([sticker])")) {
-      const src = img.getAttribute("src").trim();
-      if (!src) continue;
+    for (const img of article.querySelectorAll("img:not([sticker])")) {
+      const src = img.getAttribute("src")?.trim();
+      if (!src) { bodyReady = false; continue; }
       try {
         const url = new URL(src, document.baseURI);
         if (url.protocol === "https:" || url.protocol === "http:") images.add(url.href);
-      } catch { /* Ignore malformed source attributes. */ }
+        else bodyReady = false;
+      } catch { bodyReady = false; }
     }
   }
   return JSON.stringify({
     url: location.href,
     isChallenge,
+    bodyReady,
     requiresLogin,
     text: article?.innerText.slice(0, 2000) || "",
     images: [...images]

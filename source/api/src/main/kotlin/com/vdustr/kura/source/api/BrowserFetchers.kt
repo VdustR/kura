@@ -16,6 +16,7 @@ sealed interface BrowserPageResult {
         val imageUrls: List<String>,
         val links: List<BrowserLink> = emptyList(),
         val restricted: Boolean = false,
+        val gallerySettled: Boolean? = null,
     ) : BrowserPageResult
 
     data class VerificationRequired(val url: String, val reason: String) : BrowserPageResult
@@ -31,7 +32,7 @@ interface BrowserPageFetcher {
     suspend fun extractRenderedPage(
         url: String,
         maxWaitMs: Long = 10_000L,
-        jkfImageCount: Int? = null,
+        collectJkfGallery: Boolean = false,
     ): BrowserPageResult
 }
 

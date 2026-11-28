@@ -46,198 +46,204 @@ class AndroidWebViewBrowserFetcher(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
-    override suspend fun extractRenderedPage(url: String, maxWaitMs: Long, jkfImageCount: Int?): BrowserPageResult =
-        withContext(Dispatchers.Main) {
-            if (!hasSystemWebView()) return@withContext BrowserPageResult.Unavailable
-            android.util.Log.d("KuraBrowserFetcher", "Starting page extraction (maxWaitMs=$maxWaitMs)")
-            val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
-                suspendCancellableCoroutine { cont ->
-                    val webView = createConfiguredWebView()
-                    val finished = AtomicBoolean(false)
-                    val pollingStarted = AtomicBoolean(false)
-                    var pollingJob: kotlinx.coroutines.Job? = null
+    override suspend fun extractRenderedPage(
+        url: String,
+        maxWaitMs: Long,
+        collectJkfGallery: Boolean,
+    ): BrowserPageResult = withContext(Dispatchers.Main) {
+        if (!hasSystemWebView()) return@withContext BrowserPageResult.Unavailable
+        android.util.Log.d("KuraBrowserFetcher", "Starting page extraction (maxWaitMs=$maxWaitMs)")
+        val result = withTimeoutOrNull(maxWaitMs + 10_000L) {
+            suspendCancellableCoroutine { cont ->
+                val webView = createConfiguredWebView()
+                val finished = AtomicBoolean(false)
+                val pollingStarted = AtomicBoolean(false)
+                var pollingJob: kotlinx.coroutines.Job? = null
 
-                    fun completeOnce(value: BrowserPageResult) {
-                        if (finished.compareAndSet(false, true) && cont.isActive) {
-                            pollingJob?.cancel()
-                            mainHandler.post {
-                                webView.stopLoading()
-                                webView.destroy()
-                            }
-                            cont.resume(value)
+                fun completeOnce(value: BrowserPageResult) {
+                    if (finished.compareAndSet(false, true) && cont.isActive) {
+                        pollingJob?.cancel()
+                        mainHandler.post {
+                            webView.stopLoading()
+                            webView.destroy()
                         }
+                        cont.resume(value)
                     }
+                }
 
-                    fun startPolling(initialDelayMs: Long = 0L) {
-                        if (!pollingStarted.compareAndSet(false, true)) return
-                        pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
-                            if (initialDelayMs > 0L) delay(initialDelayMs)
-                            val gallery = jkfImageCount?.let(::GalleryProgress)
-                            var lastCount = -1
-                            var settledRounds = 0
-                            val deadline = System.currentTimeMillis() + maxWaitMs
+                fun startPolling(initialDelayMs: Long = 0L) {
+                    if (!pollingStarted.compareAndSet(false, true)) return
+                    pollingJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+                        if (initialDelayMs > 0L) delay(initialDelayMs)
+                        val gallery = if (collectJkfGallery) GalleryProgress() else null
+                        var lastCount = -1
+                        var settledRounds = 0
+                        val deadline = System.currentTimeMillis() + maxWaitMs
 
-                            while (!finished.get() && System.currentTimeMillis() < deadline) {
-                                val snapshotJson = evaluateDomSnapshot(webView, gallery != null)
-                                if (snapshotJson != null) {
-                                    val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
-                                    if (parsed != null) {
-                                        val currentHref = parsed.optString("url", "")
-                                        if (currentHref.isBlank() || currentHref == "about:blank") {
-                                            delay(400L)
-                                            continue
-                                        }
-                                        val isChallenge = parsed.optBoolean("isChallenge", false)
-                                        val requiresLogin = parsed.optBoolean("requiresLogin", false)
-                                        if (isChallenge || requiresLogin) {
-                                            android.util.Log.d(
-                                                "KuraBrowserFetcher",
-                                                "Verification required: isChallenge=$isChallenge requiresLogin=$requiresLogin",
-                                            )
-                                            completeOnce(
-                                                BrowserPageResult.VerificationRequired(
-                                                    url = url,
-                                                    reason = if (requiresLogin) {
-                                                        "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
-                                                    } else {
-                                                        "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
-                                                    },
-                                                ),
-                                            )
-                                            return@launch
-                                        }
-                                        val imagesArray = parsed.optJSONArray("images")
-                                        val images = buildList {
-                                            for (i in 0 until (imagesArray?.length() ?: 0)) {
-                                                imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
-                                            }
-                                        }
-                                        val count = images.size
-                                        if (count > 0 && count == lastCount) {
-                                            settledRounds++
-                                        } else {
-                                            settledRounds = 0
-                                        }
-                                        lastCount = count
-                                        val ready =
-                                            parsed.optBoolean("boardReady") ||
-                                                parsed.optBoolean("restricted") ||
-                                                (gallery?.observe(images) ?: (count > 0 && settledRounds >= 1))
-                                        if (gallery == null && !ready) {
-                                            webView.evaluateJavascript("window.scrollBy(0, 800);", null)
-                                        }
-                                        if (ready) {
-                                            val collected = gallery?.urls ?: images
-                                            android.util.Log.d(
-                                                "KuraBrowserFetcher",
-                                                "Extracted ${collected.size} images",
-                                            )
-                                            completeOnce(
-                                                BrowserPageResult.Success(
-                                                    finalUrl = currentHref.ifBlank { url },
-                                                    text = parsed.optString("text", ""),
-                                                    imageUrls = collected,
-                                                    links = parseLinks(parsed),
-                                                    restricted = parsed.optBoolean("restricted"),
-                                                ),
-                                            )
-                                            return@launch
+                        while (!finished.get() && System.currentTimeMillis() < deadline) {
+                            val snapshotJson = evaluateDomSnapshot(webView, gallery != null)
+                            if (snapshotJson != null) {
+                                val parsed = runCatching { JSONObject(snapshotJson) }.getOrNull()
+                                if (parsed != null) {
+                                    val currentHref = parsed.optString("url", "")
+                                    if (currentHref.isBlank() || currentHref == "about:blank") {
+                                        delay(400L)
+                                        continue
+                                    }
+                                    val isChallenge = parsed.optBoolean("isChallenge", false)
+                                    val requiresLogin = parsed.optBoolean("requiresLogin", false)
+                                    if (isChallenge || requiresLogin) {
+                                        android.util.Log.d(
+                                            "KuraBrowserFetcher",
+                                            "Verification required: isChallenge=$isChallenge requiresLogin=$requiresLogin",
+                                        )
+                                        completeOnce(
+                                            BrowserPageResult.VerificationRequired(
+                                                url = url,
+                                                reason = if (requiresLogin) {
+                                                    "此文章需要透過內建瀏覽器登入或完成驗證後才能檢視圖片"
+                                                } else {
+                                                    "偵測到 Cloudflare 或網站驗證頁，請先完成驗證"
+                                                },
+                                            ),
+                                        )
+                                        return@launch
+                                    }
+                                    val imagesArray = parsed.optJSONArray("images")
+                                    val images = buildList {
+                                        for (i in 0 until (imagesArray?.length() ?: 0)) {
+                                            imagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
                                         }
                                     }
+                                    val count = images.size
+                                    if (count > 0 && count == lastCount) {
+                                        settledRounds++
+                                    } else {
+                                        settledRounds = 0
+                                    }
+                                    lastCount = count
+                                    val ready =
+                                        parsed.optBoolean("boardReady") ||
+                                            parsed.optBoolean("restricted") ||
+                                            (
+                                                gallery?.observe(images, parsed.optBoolean("bodyReady"))
+                                                    ?: (count > 0 && settledRounds >= 1)
+                                                )
+                                    if (gallery == null && !ready) {
+                                        webView.evaluateJavascript("window.scrollBy(0, 800);", null)
+                                    }
+                                    if (ready) {
+                                        val collected = gallery?.urls ?: images
+                                        android.util.Log.d(
+                                            "KuraBrowserFetcher",
+                                            "Extracted ${collected.size} images",
+                                        )
+                                        completeOnce(
+                                            BrowserPageResult.Success(
+                                                finalUrl = currentHref.ifBlank { url },
+                                                text = parsed.optString("text", ""),
+                                                imageUrls = collected,
+                                                gallerySettled = gallery?.let { true },
+                                                links = parseLinks(parsed),
+                                                restricted = parsed.optBoolean("restricted"),
+                                            ),
+                                        )
+                                        return@launch
+                                    }
                                 }
-                                delay(450L)
                             }
-                            if (finished.get()) return@launch
-                            // Final snapshot after deadline
-                            val finalJson = evaluateDomSnapshot(webView, gallery != null)
-                            val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                            if (finalParsed?.optBoolean("isChallenge") == true ||
-                                finalParsed?.optBoolean("requiresLogin") == true
-                            ) {
-                                completeOnce(BrowserPageResult.VerificationRequired(url, "請先在內建瀏覽器完成網站驗證"))
-                                return@launch
+                            delay(450L)
+                        }
+                        if (finished.get()) return@launch
+                        // Final snapshot after deadline
+                        val finalJson = evaluateDomSnapshot(webView, gallery != null)
+                        val finalParsed = finalJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        if (finalParsed?.optBoolean("isChallenge") == true ||
+                            finalParsed?.optBoolean("requiresLogin") == true
+                        ) {
+                            completeOnce(BrowserPageResult.VerificationRequired(url, "請先在內建瀏覽器完成網站驗證"))
+                            return@launch
+                        }
+                        val finalImagesArray = finalParsed?.optJSONArray("images")
+                        val finalImages = buildList {
+                            val len = finalImagesArray?.length() ?: 0
+                            for (i in 0 until len) {
+                                finalImagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
                             }
-                            val finalImagesArray = finalParsed?.optJSONArray("images")
-                            val finalImages = buildList {
-                                val len = finalImagesArray?.length() ?: 0
-                                for (i in 0 until len) {
-                                    finalImagesArray?.optString(i)?.takeIf { it.isNotBlank() }?.let(::add)
-                                }
-                            }
-                            android.util.Log.d(
-                                "KuraBrowserFetcher",
-                                "Final snapshot: ${finalImages.size} images",
-                            )
+                        }
+                        android.util.Log.d(
+                            "KuraBrowserFetcher",
+                            "Final snapshot: ${finalImages.size} images",
+                        )
+                        val settled = gallery?.observe(finalImages, finalParsed?.optBoolean("bodyReady") == true)
+                        completeOnce(
+                            BrowserPageResult.Success(
+                                finalUrl = finalParsed?.optString("url", url) ?: url,
+                                text = finalParsed?.optString("text", "").orEmpty(),
+                                imageUrls = gallery?.urls ?: finalImages,
+                                gallerySettled = settled,
+                                links = parseLinks(finalParsed),
+                                restricted = finalParsed?.optBoolean("restricted") == true,
+                            ),
+                        )
+                    }
+                }
+
+                webView.webViewClient = object : WebViewClient() {
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        errorResponse: WebResourceResponse?,
+                    ) {
+                        val status = errorResponse?.statusCode ?: return
+                        if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
                             completeOnce(
-                                BrowserPageResult.Success(
-                                    finalUrl = finalParsed?.optString("url", url) ?: url,
-                                    text = finalParsed?.optString("text", "").orEmpty(),
-                                    imageUrls = gallery?.run {
-                                        observe(finalImages)
-                                        urls
-                                    } ?: finalImages,
-                                    links = parseLinks(finalParsed),
-                                    restricted = finalParsed?.optBoolean("restricted") == true,
+                                BrowserPageResult.VerificationRequired(
+                                    url = url,
+                                    reason = "網站回傳 HTTP $status，請透過內建瀏覽器完成驗證",
                                 ),
                             )
                         }
                     }
 
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onReceivedHttpError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            errorResponse: WebResourceResponse?,
-                        ) {
-                            val status = errorResponse?.statusCode ?: return
-                            if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
-                                completeOnce(
-                                    BrowserPageResult.VerificationRequired(
-                                        url = url,
-                                        reason = "網站回傳 HTTP $status，請透過內建瀏覽器完成驗證",
-                                    ),
-                                )
-                            }
-                        }
-
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            error: WebResourceError?,
-                        ) {
-                            if (request?.isForMainFrame == true) {
-                                completeOnce(
-                                    BrowserPageResult.Error(
-                                        error?.description?.toString() ?: "WebView load error",
-                                    ),
-                                )
-                            }
-                        }
-
-                        override fun onPageFinished(view: WebView?, loadedUrl: String?) {
-                            android.util.Log.d("KuraBrowserFetcher", "Page finished loading")
-                            startPolling(0L)
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            completeOnce(
+                                BrowserPageResult.Error(
+                                    error?.description?.toString() ?: "WebView load error",
+                                ),
+                            )
                         }
                     }
 
-                    cont.invokeOnCancellation {
-                        if (finished.compareAndSet(false, true)) {
-                            pollingJob?.cancel()
-                            mainHandler.post {
-                                webView.stopLoading()
-                                webView.destroy()
-                            }
-                        }
+                    override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                        android.util.Log.d("KuraBrowserFetcher", "Page finished loading")
+                        startPolling(0L)
                     }
-                    webView.loadUrl(url)
-                    startPolling(initialDelayMs = 1_500L)
                 }
+
+                cont.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) {
+                        pollingJob?.cancel()
+                        mainHandler.post {
+                            webView.stopLoading()
+                            webView.destroy()
+                        }
+                    }
+                }
+                webView.loadUrl(url)
+                startPolling(initialDelayMs = 1_500L)
             }
-            if (result == null) {
-                android.util.Log.d("KuraBrowserFetcher", "Page extraction timed out")
-            }
-            result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
         }
+        if (result == null) {
+            android.util.Log.d("KuraBrowserFetcher", "Page extraction timed out")
+        }
+        result ?: BrowserPageResult.Error("WebView 載入文章頁面逾時")
+    }
 
     override suspend fun fetchImageBytes(url: String, refererUrl: String?): BrowserImageResult {
         if (DcardCooldown.appliesTo(refererUrl) || DcardCooldown.appliesTo(url)) {

@@ -29,7 +29,7 @@ class KuraSourcesTest {
             okHttpClient = OkHttpClient(),
             mediaResolver = DefaultMediaResolver(),
             webViewBrowserFetcher = object : BrowserPageFetcher {
-                override suspend fun extractRenderedPage(url: String, maxWaitMs: Long, jkfImageCount: Int?) =
+                override suspend fun extractRenderedPage(url: String, maxWaitMs: Long, collectJkfGallery: Boolean) =
                     error("Unexpected fetch")
             },
             jsonFetcher = object : WebViewJsonFetcher {

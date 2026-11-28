@@ -202,7 +202,11 @@ class FeedViewModel(
                                     val updatedPosts = current.posts.map { item ->
                                         if (item.id == post.id) {
                                             item.withFallbackCover(firstMedia).copy(
-                                                imageCountHint = item.imageCountHint ?: count,
+                                                imageCountHint = if (detail.gallerySettled == true) {
+                                                    detail.mediaItems.size
+                                                } else {
+                                                    item.imageCountHint ?: count
+                                                },
                                             )
                                         } else {
                                             item
