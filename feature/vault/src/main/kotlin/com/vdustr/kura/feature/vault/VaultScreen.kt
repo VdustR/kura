@@ -74,7 +74,7 @@ fun VaultScreen(
     var pendingExportTask by remember { mutableStateOf<DownloadTaskEntity?>(null) }
 
     val createZipLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip"),
+        contract = ActivityResultContracts.CreateDocument("application/vnd.comicbook+zip"),
     ) { uri ->
         val task = pendingExportTask
         pendingExportTask = null
