@@ -48,11 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vdustr.kura.core.model.FetchFailure
 
-data class WebViewVerificationRequest(val url: String, val siteName: String, val reason: String)
+data class WebViewVerificationRequest(
+    val url: String,
+    val siteName: String,
+    val reason: String,
+    val browseOnly: Boolean = false,
+)
 
 class WebViewVerificationContract : ActivityResultContract<WebViewVerificationRequest, Boolean>() {
     override fun createIntent(context: Context, input: WebViewVerificationRequest): Intent =
         Intent(context, WebViewVerificationActivity::class.java).apply {
+            putExtra(EXTRA_BROWSE_ONLY, input.browseOnly)
             putExtra(EXTRA_URL, input.url)
             putExtra(EXTRA_SITE_NAME, input.siteName)
             putExtra(EXTRA_REASON, input.reason)
@@ -61,6 +67,7 @@ class WebViewVerificationContract : ActivityResultContract<WebViewVerificationRe
     override fun parseResult(resultCode: Int, intent: Intent?): Boolean = resultCode == Activity.RESULT_OK
 
     companion object {
+        const val EXTRA_BROWSE_ONLY = "browse_only"
         const val EXTRA_URL = "extra_url"
         const val EXTRA_SITE_NAME = "extra_site_name"
         const val EXTRA_REASON = "extra_reason"
@@ -108,6 +115,7 @@ class WebViewVerificationActivity : ComponentActivity() {
                     initialUrl = initialUrl,
                     siteName = siteName,
                     reason = reason,
+                    browseOnly = intent.getBooleanExtra(WebViewVerificationContract.EXTRA_BROWSE_ONLY, false),
                     onWebViewCreated = { webViewRef = it },
                     onReload = { webViewRef?.reload() },
                     onCancel = {
@@ -142,6 +150,7 @@ private fun VerificationScreen(
     initialUrl: String,
     siteName: String,
     reason: String,
+    browseOnly: Boolean,
     onWebViewCreated: (WebView) -> Unit,
     onReload: () -> Unit,
     onCancel: () -> Unit,
@@ -170,7 +179,7 @@ private fun VerificationScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TextButton(onClick = onCancel) {
-                        Text("取消")
+                        Text(if (browseOnly) "關閉" else "取消")
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -181,28 +190,33 @@ private fun VerificationScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = reason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (!browseOnly) {
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(onClick = onReload) {
                         Text("重整")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = onComplete,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) {
-                        Text("完成驗證")
+                    if (!browseOnly) {
+                        Button(
+                            onClick = onComplete,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        ) {
+                            Text("完成驗證")
+                        }
                     }
                 }
+
                 val context = androidx.compose.ui.platform.LocalContext.current
                 TextButton(onClick = {
                     val uri = android.net.Uri.parse(currentUrl)

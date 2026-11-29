@@ -193,3 +193,11 @@ Using the repository probe's HTTP client with the app's limit of 20, both boards
 sampled entry supplied an image count and attachment cover. This did not
 reproduce the reported 429 while scrolling. The retry behavior is tested with
 a controlled 429 response instead of generating traffic to exhaust a live limit.
+
+### JKF Look article links
+
+The public Look component constructs its article link using the returned article ID and
+boardConfig.adultConfirmType (positive values use the /p prefix). For Look ID
+780675001772896, ArticleThread returned the same ID, board 1140, adultConfirmType 1,
+and image cover type 1. The corresponding URL is /p/thread-780675001772896-1-1.html.
+A 200 response to a forum page alone also occurs with the site shell.

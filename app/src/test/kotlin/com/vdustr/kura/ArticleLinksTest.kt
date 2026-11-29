@@ -7,6 +7,20 @@ import org.junit.Test
 
 class ArticleLinksTest {
     @Test
+    fun `shares route articles and keep the original Look page`() {
+        val look = "https://jkforum.net/p/look/780675001772896?slideIndex=2#item"
+        fun resolve(text: String) = resolveSharedLink(text, emptyList(), SiteId.PTT_BEAUTY)
+        assertEquals(LinkDestination.Look(look), resolve("來自 Chrome\n$look"))
+        val alternate = "https://www.jkforum.net/look/123"
+        assertEquals(LinkDestination.Look(alternate), resolve(alternate))
+        val post = resolve("標題 https://jkforum.net/p/thread-123-1-1.html") as LinkDestination.Reader
+        assertEquals("123", post.post.id)
+        assertNull(resolve("https://jkforum.net.example.com/look/123"))
+        assertNull(resolve("https://user@jkforum.net/look/123"))
+        assertNull(resolve("一般文字"))
+    }
+
+    @Test
     fun `album links open at the first page and JKF keeps the selected board`() {
         val v2ph = resolveArticleLink("v2ph.com/album/ax58xm4z.html?page=5", emptyList(), SiteId.PTT_BEAUTY)
         assertEquals("https://www.v2ph.com/album/ax58xm4z.html", v2ph?.url)
