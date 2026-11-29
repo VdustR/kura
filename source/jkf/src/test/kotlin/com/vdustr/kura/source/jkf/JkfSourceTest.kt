@@ -45,7 +45,9 @@ class JkfSourceTest {
     @Test
     fun `rate limited append blocks both boards until the same cursor can be retried`() = runTest {
         var time = 1_000L
-        val cooldown = RetryAfterCooldown("JKF", now = { time })
+        var deadline = 0L
+        fun restoreCooldown() = RetryAfterCooldown("JKF", deadline, { deadline = it }, { time })
+        var cooldown = restoreCooldown()
         fun board(site: SiteId, id: String) = JkfSource(
             OkHttpClient(),
             DefaultMediaResolver(),
@@ -64,8 +66,10 @@ class JkfSourceTest {
             FetchFailure.HttpError(429, "JKF 請求過於頻繁，請在 3 秒後重試。"),
             (classic.fetchBoardPosts("1140", "20") as SourceResult.Failure).error,
         )
+        cooldown = restoreCooldown()
+        val reopened = board(SiteId.JKF_CLASSIC_BEAUTY, "1140")
         time += 2_999
-        for (result in listOf(classic.fetchBoardPosts("1140", "20"), cool.fetchBoardPosts("234"))) {
+        for (result in listOf(reopened.fetchBoardPosts("1140", "20"), cool.fetchBoardPosts("234"))) {
             assertEquals(
                 FetchFailure.HttpError(429, "JKF 請求過於頻繁，請在 1 秒後重試。"),
                 (result as SourceResult.Failure).error,
@@ -73,7 +77,7 @@ class JkfSourceTest {
         }
         assertEquals(1, server.requestCount)
         time++
-        assertTrue(classic.fetchBoardPosts("1140", "20") is SourceResult.Success)
+        assertTrue(reopened.fetchBoardPosts("1140", "20") is SourceResult.Success)
         val expected = "/api/jkf-forum/v1/Article/1140?Paging.Limit=20&Paging.Offset=20"
         assertEquals(expected, server.takeRequest().path)
         assertEquals(expected, server.takeRequest().path)

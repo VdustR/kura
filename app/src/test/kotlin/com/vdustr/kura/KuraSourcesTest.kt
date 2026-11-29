@@ -5,6 +5,7 @@ import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.BrowserPageFetcher
 import com.vdustr.kura.source.api.PostDetailDiskStore
+import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.dcard.WebViewJsonFetcher
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ class KuraSourcesTest {
                 override suspend fun read(key: String) = error("Unexpected read")
                 override suspend fun write(key: String, detail: PostDetail) = error("Unexpected write")
             },
+            jkfBoardCooldown = RetryAfterCooldown("JKF"),
             minPushCount = { 0 },
         )
 

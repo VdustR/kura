@@ -30,6 +30,7 @@ import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.NetworkPrefetchMode
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.feature.feed.resolveOrderedSites
+import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
@@ -193,7 +194,13 @@ class KuraApplication :
     }
 
     val sourceRegistry: SourceRegistry by lazy {
+        val jkfPrefs = getSharedPreferences("jkf_requests", MODE_PRIVATE)
         createSourceRegistry(
+            jkfBoardCooldown = RetryAfterCooldown(
+                "JKF",
+                initialDeadline = jkfPrefs.getLong("retry_at", 0),
+                saveDeadline = { jkfPrefs.edit().putLong("retry_at", it).apply() },
+            ),
             okHttpClient = okHttpClient,
             mediaResolver = mediaResolver,
             webViewBrowserFetcher = webViewBrowserFetcher,
