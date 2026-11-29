@@ -47,8 +47,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  device-tests:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Enable hardware acceleration for the runner user
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Test archives and library restore on Android 16
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          script: ./gradlew :app:connectedDebugAndroidTest
+
   publish:
-    needs: build
+    needs: [build, device-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
