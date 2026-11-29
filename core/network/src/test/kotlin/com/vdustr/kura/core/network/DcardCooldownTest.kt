@@ -25,9 +25,18 @@ class DcardCooldownTest {
 
     @Test
     fun `invalid or missing headers use a fallback and huge delays never wrap`() {
-        for (header in listOf(null, "", "-1", "bad")) assertEquals(61_000L, retryDeadline(header, 1_000L))
-        assertEquals(1_000L, retryDeadline("0", 1_000L))
-        assertEquals(Long.MAX_VALUE, retryDeadline("9999999999999999999999", 1_000L))
+        var deadline = 0L
+        for (header in listOf(null, "", "-1", "bad", "0", "9999999999999999999999")) {
+            DcardCooldown(0, { deadline = it }, { 1_000L }).record(header)
+            assertEquals(
+                when (header) {
+                    "0" -> 1_000L
+                    "9999999999999999999999" -> Long.MAX_VALUE
+                    else -> 61_000L
+                },
+                deadline,
+            )
+        }
         assertTrue(DcardCooldown.appliesTo("https://www.dcard.tw/f/sex"))
         assertFalse(DcardCooldown.appliesTo("https://dcard.tw.example.org/"))
     }

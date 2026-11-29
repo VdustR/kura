@@ -120,15 +120,16 @@ class FeedViewModelTest {
 
     @Test
     fun `append retries the failed cursor and stops when the site returns an earlier cursor`() = runTest {
+        val firstPost = PostSummary("1", SiteId.JKF_CLASSIC_BEAUTY, "1140", "First", "a", "https://jkforum.net/p/1")
         val requests = mutableListOf<String?>()
         val source = object : SiteSource by FakeFeedSiteSource(emptyMap()) {
             override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> {
                 requests.add(cursor)
                 if (cursor == "B" && requests.count { it == "B" } == 1) {
-                    return SourceResult.Failure(FetchFailure.NetworkError("offline"))
+                    return SourceResult.Failure(FetchFailure.HttpError(429, "Rate limited"))
                 }
                 val next = if (cursor == "A") "B" else "A"
-                return SourceResult.Success(PostPage(emptyList(), next))
+                return SourceResult.Success(PostPage(if (cursor == null) listOf(firstPost) else emptyList(), next))
             }
         }
         val vm = FeedViewModel(source)
@@ -137,6 +138,7 @@ class FeedViewModelTest {
             vm.loadMore()
             advanceUntilIdle()
         }
+        assertEquals(listOf(firstPost), vm.uiState.value.posts)
         assertTrue(vm.uiState.value.appendFailed)
         assertEquals("B", vm.uiState.value.nextCursor)
         vm.loadMore()

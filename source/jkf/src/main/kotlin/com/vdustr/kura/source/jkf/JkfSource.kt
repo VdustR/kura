@@ -10,11 +10,13 @@ import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.BrowserPageFetcher
 import com.vdustr.kura.source.api.BrowserPageResult
 import com.vdustr.kura.source.api.PostPage
+import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
 import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -31,6 +33,7 @@ class JkfSource(
     private val baseUrl: String = "https://jkforum.net",
     private val browserPageFetcher: BrowserPageFetcher? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val boardCooldown: RetryAfterCooldown = RetryAfterCooldown("JKF"),
 ) : SiteSource {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -45,6 +48,12 @@ class JkfSource(
     )
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
+        boardCooldown.requestMutex.withLock {
+            boardCooldown.message()?.let { return@withLock SourceResult.Failure(FetchFailure.HttpError(429, it)) }
+            requestBoardPosts(boardKey, cursor)
+        }
+
+    private suspend fun requestBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
         withContext(ioDispatcher) {
             val activeBoard = boardKey.ifBlank { boardId }
             val offset = cursor?.toIntOrNull() ?: 0
@@ -58,6 +67,10 @@ class JkfSource(
                     .build()
 
                 okHttpClient.newCall(request).useResponse { response ->
+                    if (response.code == 429) {
+                        val message = boardCooldown.record(response.header("Retry-After"))
+                        return@withContext SourceResult.Failure(FetchFailure.HttpError(429, message))
+                    }
                     val body = response.body?.string().orEmpty()
                     if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
                         return@withContext SourceResult.Failure(

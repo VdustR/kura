@@ -4,6 +4,7 @@ import com.vdustr.kura.core.media.MediaResolver
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.BrowserPageFetcher
 import com.vdustr.kura.source.api.PostDetailDiskStore
+import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SourceRegistry
 import com.vdustr.kura.source.buondua.BuonduaSource
 import com.vdustr.kura.source.cosplaytele.CosplayTeleSource
@@ -34,8 +35,10 @@ internal fun createSourceRegistry(
             minPushCountProvider = minPushCount,
         ),
     )
+    val jkfBoardCooldown = RetryAfterCooldown("JKF")
     register(
         JkfSource(
+            boardCooldown = jkfBoardCooldown,
             okHttpClient = okHttpClient,
             mediaResolver = mediaResolver,
             siteId = SiteId.JKF_CLASSIC_BEAUTY,
@@ -46,6 +49,7 @@ internal fun createSourceRegistry(
     )
     register(
         JkfSource(
+            boardCooldown = jkfBoardCooldown,
             okHttpClient = okHttpClient,
             mediaResolver = mediaResolver,
             siteId = SiteId.JKF_COOL_PHOTO,
