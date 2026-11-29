@@ -249,6 +249,9 @@ class MainActivity : ComponentActivity() {
                         vaultState.SaveableStateProvider("vault") {
                             VaultScreen(
                                 viewModel = vaultViewModel,
+                                onOpenOriginal = { url, site, reason ->
+                                    verificationLauncher.launch(WebViewVerificationRequest(url, site, reason))
+                                },
                                 onBack = { currentScreen = AppScreen.Feed },
                                 onOpenOfflinePost = { offlineDetail ->
                                     currentScreen = AppScreen.Reader(

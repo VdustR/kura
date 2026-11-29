@@ -21,6 +21,7 @@ class ArchivePauseTest {
         try {
             app.postDownloadManager.pause(task.postKey)
             dao.updateProgress(task.postKey, 4, "DOWNLOADING", 3)
+            dao.finishAttempt(task.postKey, "late failure")
             assertEquals(task.copy(status = "PAUSED"), dao.getTask(task.postKey))
             assertFalse(dao.observeActiveTasks().first().any { it.postKey == task.postKey })
         } finally {

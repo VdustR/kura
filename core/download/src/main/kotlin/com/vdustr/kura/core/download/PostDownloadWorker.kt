@@ -22,7 +22,7 @@ interface DownloadDependenciesProvider {
     val database: KuraDatabase
     val vaultStorage: VaultStorage
     suspend fun promoteCachedItem(item: DownloadItemEntity)
-    suspend fun prepareArchive(task: DownloadTaskEntity): Boolean
+    suspend fun prepareArchive(task: DownloadTaskEntity): String?
     suspend fun archiveMedia(task: DownloadTaskEntity, item: DownloadItemEntity): File
 }
 
@@ -38,8 +38,9 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
                 if (current.totalCount == 0) {
                     if (dao.setActiveStatus(task.postKey, "DOWNLOADING") == 0) return@run Result.success()
                     setForeground(notification(current, 0))
-                    if (!provider.prepareArchive(current) && dao.getTask(task.postKey)?.totalCount == 0) {
-                        dao.finishAttempt(task.postKey)
+                    val reason = provider.prepareArchive(current)
+                    if (reason != null && dao.getTask(task.postKey)?.totalCount == 0) {
+                        dao.finishAttempt(task.postKey, reason)
                         return@run Result.failure()
                     }
                 }
@@ -56,7 +57,7 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
                 dao.setActiveStatus(task.postKey, "QUEUED")
                 Result.retry()
             } else {
-                dao.finishAttempt(task.postKey)
+                dao.finishAttempt(task.postKey, failure.localizedMessage)
                 Result.failure()
             }
         }

@@ -21,6 +21,7 @@ import com.vdustr.kura.core.download.PostDownloadManager
 import com.vdustr.kura.core.download.VaultStorage
 import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.model.BrowserImageRequest
+import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.core.network.AndroidWebViewBrowserFetcher
 import com.vdustr.kura.core.network.KuraHttpClientFactory
@@ -33,6 +34,7 @@ import com.vdustr.kura.feature.feed.resolveOrderedSites
 import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
+import com.vdustr.kura.source.api.SourceResult
 import com.vdustr.kura.source.dcard.AndroidWebViewJsonFetcher
 import com.vdustr.kura.source.ptt.PttBeautySource
 import kotlinx.coroutines.CoroutineScope
@@ -252,7 +254,7 @@ class KuraApplication :
         )
     }
 
-    override suspend fun prepareArchive(task: DownloadTaskEntity): Boolean {
+    override suspend fun prepareArchive(task: DownloadTaskEntity): String? {
         val site = SiteId.valueOf(task.siteId)
         val summary = com.vdustr.kura.core.model.PostSummary(
             task.postId,
@@ -267,9 +269,21 @@ class KuraApplication :
         val result = com.vdustr.kura.source.api.loadWithin(90_000L) {
             siteSources.getValue(site).fetchPostDetail(summary)
         }
-        if (result !is com.vdustr.kura.source.api.SourceResult.Success || result.data.mediaItems.isEmpty()) return false
-        postDownloadManager.prepareIfActive(result.data)
-        return true
+        return when (result) {
+            is SourceResult.Failure -> when (val error = result.error) {
+                FetchFailure.WebViewUnavailable -> FetchFailure.WebViewUnavailable.MESSAGE
+                is FetchFailure.VerificationRequired -> error.reason
+                is FetchFailure.HttpError -> "HTTP ${error.statusCode} · ${error.message}"
+                is FetchFailure.NetworkError -> error.message
+                is FetchFailure.ParseError -> error.message
+            }
+            is SourceResult.Success -> if (result.data.mediaItems.isEmpty()) {
+                "這篇文章沒有可封存的圖片"
+            } else {
+                postDownloadManager.prepareIfActive(result.data)
+                null
+            }
+        }
     }
 
     suspend fun useReaderDetailForArchive(detail: com.vdustr.kura.core.model.PostDetail) = withContext(Dispatchers.IO) {
