@@ -25,6 +25,7 @@ internal fun createSourceRegistry(
     mediaResolver: MediaResolver,
     webViewBrowserFetcher: BrowserPageFetcher,
     jsonFetcher: WebViewJsonFetcher,
+    jkfBoardCooldown: RetryAfterCooldown,
     diskStore: PostDetailDiskStore,
     minPushCount: () -> Int,
 ): SourceRegistry = SourceRegistry.build(diskStore = diskStore) {
@@ -35,7 +36,6 @@ internal fun createSourceRegistry(
             minPushCountProvider = minPushCount,
         ),
     )
-    val jkfBoardCooldown = RetryAfterCooldown("JKF")
     register(
         JkfSource(
             boardCooldown = jkfBoardCooldown,
