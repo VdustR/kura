@@ -6,6 +6,7 @@ import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
 import com.vdustr.kura.source.api.BrowserPageFetcher
 import com.vdustr.kura.source.api.BrowserPageResult
+import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SourceResult
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -39,6 +40,43 @@ class JkfSourceTest {
     @After
     fun tearDown() {
         server.shutdown()
+    }
+
+    @Test
+    fun `rate limited append blocks both boards until the same cursor can be retried`() = runTest {
+        var time = 1_000L
+        val cooldown = RetryAfterCooldown("JKF", now = { time })
+        fun board(site: SiteId, id: String) = JkfSource(
+            OkHttpClient(),
+            DefaultMediaResolver(),
+            site,
+            id,
+            "JKF",
+            baseUrl = server.url("/").toString(),
+            boardCooldown = cooldown,
+        )
+        val classic = board(SiteId.JKF_CLASSIC_BEAUTY, "1140")
+        val cool = board(SiteId.JKF_COOL_PHOTO, "234")
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "3"))
+        server.enqueue(MockResponse().setBody("""{"content":{"articles":[]}}"""))
+
+        assertEquals(
+            FetchFailure.HttpError(429, "JKF 請求過於頻繁，請在 3 秒後重試。"),
+            (classic.fetchBoardPosts("1140", "20") as SourceResult.Failure).error,
+        )
+        time += 2_999
+        for (result in listOf(classic.fetchBoardPosts("1140", "20"), cool.fetchBoardPosts("234"))) {
+            assertEquals(
+                FetchFailure.HttpError(429, "JKF 請求過於頻繁，請在 1 秒後重試。"),
+                (result as SourceResult.Failure).error,
+            )
+        }
+        assertEquals(1, server.requestCount)
+        time++
+        assertTrue(classic.fetchBoardPosts("1140", "20") is SourceResult.Success)
+        val expected = "/api/jkf-forum/v1/Article/1140?Paging.Limit=20&Paging.Offset=20"
+        assertEquals(expected, server.takeRequest().path)
+        assertEquals(expected, server.takeRequest().path)
     }
 
     @Test

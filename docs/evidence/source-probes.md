@@ -185,3 +185,11 @@ returned HTTP 403 with a Cloudflare challenge. It did not provide the daily
 quota message. In Chrome Stable the same album page displayed a sign-in form.
 Neither observation establishes quota exhaustion. An empty or unexpected album
 page offers inspection of that exact page in WebView, preserving earlier photos.
+
+### JKF list pagination (2026-11-29, Asia/Taipei)
+
+Using the repository probe's HTTP client with the app's limit of 20, both boards
+(234 and 1140) returned HTTP 200 and 20 articles at offsets 0 and 20. Each
+sampled entry supplied an image count and attachment cover. This did not
+reproduce the reported 429 while scrolling. The retry behavior is tested with
+a controlled 429 response instead of generating traffic to exhaust a live limit.
