@@ -48,10 +48,11 @@ interface DownloadDao {
     fun observeTask(postKey: String): Flow<DownloadTaskEntity?>
 
     @Query(
-        "UPDATE download_tasks SET completedCount = :completed, status = :status, updatedAtMs = :now " +
+        "UPDATE download_tasks SET completedCount = :completed, status = :status, updatedAtMs = :now, " +
+            "failureReason = :reason " +
             "WHERE postKey = :postKey AND status IN ('QUEUED','DOWNLOADING')",
     )
-    suspend fun updateProgress(postKey: String, completed: Int, status: String, now: Long)
+    suspend fun updateProgress(postKey: String, completed: Int, status: String, now: Long, reason: String? = null)
 
     @Query("UPDATE download_tasks SET status = 'PAUSED' WHERE postKey = :key AND status IN ('QUEUED','DOWNLOADING')")
     suspend fun pause(key: String): Int
@@ -79,6 +80,12 @@ interface DownloadDao {
     )
     suspend fun outstandingForOriginal(url: String): List<DownloadItemEntity>
 
+    @Query(
+        "SELECT errorMessage FROM download_items WHERE postKey = :key AND status = 'FAILED' " +
+            "AND length(trim(errorMessage)) > 0 ORDER BY itemIndex LIMIT 1",
+    )
+    suspend fun firstItemFailure(key: String): String?
+
     @Query("SELECT COUNT(*) FROM download_items WHERE postKey = :key AND status = 'COMPLETED'")
     suspend fun savedCount(key: String): Int
 
@@ -95,7 +102,7 @@ interface DownloadDao {
     suspend fun setActiveStatus(key: String, status: String): Int
 
     @androidx.room.Transaction
-    suspend fun finishAttempt(key: String) {
+    suspend fun finishAttempt(key: String, reason: String? = null) {
         val task = getTask(key) ?: return
         val count = savedCount(key)
         val status = when {
@@ -103,7 +110,7 @@ interface DownloadDao {
             count == task.totalCount -> "COMPLETED"
             else -> "PARTIAL_FAILED"
         }
-        updateProgress(key, count, status, System.currentTimeMillis())
+        updateProgress(key, count, status, System.currentTimeMillis(), reason?.takeUnless { status == "COMPLETED" })
     }
 
     @Query("DELETE FROM download_items WHERE postKey = :postKey")

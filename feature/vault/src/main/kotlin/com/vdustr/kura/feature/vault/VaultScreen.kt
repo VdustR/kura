@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 fun VaultScreen(
     viewModel: VaultViewModel,
     onBack: () -> Unit,
+    onOpenOriginal: (String, String, String) -> Unit,
     onOpenOfflinePost: (PostDetail) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,6 +97,22 @@ fun VaultScreen(
                 }
             }
         }
+    }
+    var failureKey by rememberSaveable { mutableStateOf<String?>(null) }
+    tasks.firstOrNull { it.postKey == failureKey && it.status.endsWith("FAILED") }?.let { task ->
+        val reason by produceState<String?>(null, task) { value = viewModel.failureReason(task) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { failureKey = null },
+            title = { Text("封存失敗原因") },
+            text = { Text(reason.orEmpty()) },
+            confirmButton = { TextButton(onClick = { failureKey = null }) { Text("關閉") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    failureKey = null
+                    onOpenOriginal(task.sourceUrl, SiteId.valueOf(task.siteId).displayName, reason.orEmpty())
+                }) { Text("開啟原文") }
+            },
+        )
     }
     Scaffold(modifier = modifier.fillMaxSize(), topBar = {
         TopAppBar(title = { Text("離線封存") }, navigationIcon = {
@@ -186,7 +203,13 @@ fun VaultScreen(
                             Modifier.fillMaxWidth().padding(start = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            if (task.status.endsWith("FAILED")) {
+                                TextButton(onClick = { failureKey = task.postKey }, modifier = Modifier.weight(1f)) {
+                                    Text(label)
+                                }
+                            } else {
+                                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            }
                             ArchiveMenu(
                                 enabled = progress == null && pendingKey == null,
                                 hasFiles = hasLocal,

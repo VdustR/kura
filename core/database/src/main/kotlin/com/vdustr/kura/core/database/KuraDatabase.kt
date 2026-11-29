@@ -12,7 +12,7 @@ import androidx.room.RoomDatabase
         DownloadTaskEntity::class,
         DownloadItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class KuraDatabase : RoomDatabase() {
@@ -25,11 +25,18 @@ abstract class KuraDatabase : RoomDatabase() {
             context.applicationContext,
             KuraDatabase::class.java,
             name,
-        ).addMigrations(object : androidx.room.migration.Migration(1, 2) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE download_tasks ADD COLUMN coverFetchViaBrowser INTEGER")
-                db.execSQL("ALTER TABLE download_items ADD COLUMN fetchViaBrowser INTEGER")
-            }
-        }).build()
+        ).addMigrations(
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE download_tasks ADD COLUMN coverFetchViaBrowser INTEGER")
+                    db.execSQL("ALTER TABLE download_items ADD COLUMN fetchViaBrowser INTEGER")
+                }
+            },
+            object : androidx.room.migration.Migration(2, 3) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE download_tasks ADD COLUMN failureReason TEXT")
+                }
+            },
+        ).build()
     }
 }

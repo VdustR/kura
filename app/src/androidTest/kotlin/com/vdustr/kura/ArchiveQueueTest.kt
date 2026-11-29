@@ -19,6 +19,32 @@ import java.util.UUID
 
 class ArchiveQueueTest {
     @Test
+    fun unavailableArticleRetainsReasonBeforeAnyImageExists() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as KuraApplication
+        val id = UUID.randomUUID().toString()
+        val summary = com.vdustr.kura.core.model.PostSummary(
+            id,
+            SiteId.PTT_BEAUTY,
+            "Beauty",
+            "Unavailable article",
+            "",
+            "https://127.0.0.1:1/$id",
+        )
+        val key = "PTT_BEAUTY:$id"
+        try {
+            app.postDownloadManager.requestArchive(summary)
+            val task = withTimeout(30_000) {
+                app.database.downloadDao().observeTask(key).first { it?.status == "FAILED" }
+            }
+            assertEquals(0, task?.totalCount)
+            assertTrue(!task?.failureReason.isNullOrBlank())
+        } finally {
+            app.postDownloadManager.deleteArchivedPost(key)
+        }
+        Unit
+    }
+
+    @Test
     fun failedWorkerDoesNotStrandTheNextAlbumOrStayDownloading() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as KuraApplication
         val dao = app.database.downloadDao()
@@ -48,7 +74,8 @@ class ArchiveQueueTest {
             app.vaultStorage.writeMediaAtomically(SiteId.PTT_BEAUTY, nonce, 0, "1", "jpg", byteArrayOf(1).inputStream())
             app.postDownloadManager.resumePending()
             withTimeout(20_000) { dao.observeTask(good.postKey).first { it?.status == "COMPLETED" } }
-            withTimeout(180_000) { dao.observeTask(bad.postKey).first { it?.status == "FAILED" } }
+            val failed = withTimeout(180_000) { dao.observeTask(bad.postKey).first { it?.status == "FAILED" } }
+            assertTrue(!failed?.failureReason.isNullOrBlank())
         } finally {
             app.postDownloadManager.deleteArchivedPost(bad.postKey)
             app.postDownloadManager.deleteArchivedPost(good.postKey)

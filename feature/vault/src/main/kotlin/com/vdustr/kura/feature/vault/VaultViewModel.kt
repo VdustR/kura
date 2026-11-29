@@ -63,6 +63,10 @@ class VaultViewModel(
         }
     }
 
+    suspend fun failureReason(task: DownloadTaskEntity): String =
+        task.failureReason?.takeIf { it.isNotBlank() } ?: downloadDao.firstItemFailure(task.postKey)
+            ?: "沒有詳細錯誤資訊，可開啟原文查看。"
+
     fun retryAllFailed() {
         viewModelScope.launch { downloadManager.retryAllFailed() }
     }

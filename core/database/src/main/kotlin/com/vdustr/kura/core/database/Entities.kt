@@ -54,6 +54,7 @@ data class DownloadTaskEntity(
     val createdAtMs: Long,
     val updatedAtMs: Long,
     val coverFetchViaBrowser: Boolean? = null,
+    val failureReason: String? = null,
 )
 
 @kotlinx.serialization.Serializable
