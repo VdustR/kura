@@ -129,8 +129,18 @@ class PostDownloadManager(
     suspend fun retryFailedItems(postKey: String) = enqueueLock.withLock {
         val task = dao.getTask(postKey) ?: return@withLock
         if (task.status !in setOf("FAILED", "PARTIAL_FAILED", "PAUSED")) return@withLock
+        requeue(task)
+    }
+
+    suspend fun retryAllFailed() = enqueueLock.withLock {
+        dao.observeAllTasks().first()
+            .filter { it.status == "FAILED" || it.status == "PARTIAL_FAILED" }
+            .forEach { requeue(it) }
+    }
+
+    private suspend fun requeue(task: DownloadTaskEntity) {
         dao.upsertTask(task.copy(status = DownloadStatus.QUEUED.name, updatedAtMs = System.currentTimeMillis()))
-        scheduleWorker(postKey, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        scheduleWorker(task.postKey, ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 
     suspend fun deleteArchivedPost(postKey: String) = enqueueLock.withLock {

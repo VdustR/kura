@@ -100,6 +100,10 @@ fun VaultScreen(
     Scaffold(modifier = modifier.fillMaxSize(), topBar = {
         TopAppBar(title = { Text("離線封存") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+        }, actions = {
+            if (!completed && tasks.any { it.status == "FAILED" || it.status == "PARTIAL_FAILED" }) {
+                TextButton(onClick = viewModel::retryAllFailed) { Text("全部重試") }
+            }
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {

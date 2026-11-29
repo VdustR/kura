@@ -63,6 +63,10 @@ class VaultViewModel(
         }
     }
 
+    fun retryAllFailed() {
+        viewModelScope.launch { downloadManager.retryAllFailed() }
+    }
+
     fun deleteTask(postKey: String) {
         viewModelScope.launch {
             downloadManager.deleteArchivedPost(postKey)
