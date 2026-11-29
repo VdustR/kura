@@ -1,5 +1,6 @@
 package com.vdustr.kura
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -59,6 +60,17 @@ private sealed interface AppScreen {
 }
 
 class MainActivity : ComponentActivity() {
+    private var pendingShare by mutableStateOf<Intent?>(null)
+
+    private fun receiveShare(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") pendingShare = intent
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShare(intent)
+    }
+
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch { (application as KuraApplication).postDownloadManager.resumePending() }
@@ -66,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receiveShare(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -183,6 +196,60 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var pendingLook by remember { mutableStateOf<String?>(null) }
+                if (pendingLook != null) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pendingLook = null },
+                        text = { androidx.compose.material3.Text("正在開啟 JKF 文章…") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { pendingLook = null }) {
+                                androidx.compose.material3.Text("取消")
+                            }
+                        },
+                    )
+                }
+                androidx.compose.runtime.LaunchedEffect(pendingLook) {
+                    val original = pendingLook ?: return@LaunchedEffect
+                    val id = android.net.Uri.parse(original).lastPathSegment.orEmpty()
+                    val post = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                        com.vdustr.kura.source.jkf.resolveJkfLook(app.okHttpClient, id)
+                    }
+                    if (post != null) {
+                        currentScreen = AppScreen.Reader(post)
+                    } else {
+                        verificationLauncher.launch(
+                            WebViewVerificationRequest(original, "JKF Look", "", browseOnly = true),
+                        )
+                    }
+                    pendingLook = null
+                }
+                fun openLink(text: String): Boolean {
+                    when (val link = resolveSharedLink(text, feedUiState.posts, feedUiState.selectedSite)) {
+                        is LinkDestination.Reader -> {
+                            pendingLook = null
+                            currentScreen = AppScreen.Reader(link.post)
+                        }
+                        is LinkDestination.Look -> pendingLook = link.url
+                        null -> return false
+                    }
+                    return true
+                }
+                androidx.compose.runtime.LaunchedEffect(pendingShare) {
+                    val share = pendingShare ?: return@LaunchedEffect
+                    pendingShare = null
+                    val text = share.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    if (openLink(text)) {
+                        settingsOpen = false
+                        orderOpen = false
+                    } else {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "找不到支援的文章網址",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
                 val archives by remember {
                     app.database.downloadDao().observeAllTasks()
                 }.collectAsState(initial = emptyList())
@@ -206,11 +273,7 @@ class MainActivity : ComponentActivity() {
                         FeedScreen(
                             archiveAction = { post -> archiveAction(post, null) },
                             viewModel = feedViewModel,
-                            onOpenArticleLink = { input ->
-                                val post = resolveArticleLink(input, feedUiState.posts, feedUiState.selectedSite)
-                                if (post != null) currentScreen = AppScreen.Reader(post)
-                                post != null
-                            },
+                            onOpenArticleLink = ::openLink,
                             onOpenSettings = { settingsOpen = true },
                             prefetchAllowed = prefetchAllowed,
                             orderedSites = orderedSites,

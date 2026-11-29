@@ -124,7 +124,15 @@ class JkfSource(
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
         val activeBoard = summary.boardKey.ifBlank { boardId }
-        val webUrl = "${baseUrl.trimEnd('/')}/p/thread-${summary.id}-1-1.html"
+        val thread = "/thread-${summary.id}-1-1.html"
+        val prefix = if (summary.url.substringBefore('?').substringBefore('#') ==
+            "${baseUrl.trimEnd('/')}$thread"
+        ) {
+            ""
+        } else {
+            "/p"
+        }
+        val webUrl = "${baseUrl.trimEnd('/')}$prefix$thread"
 
         if (browserPageFetcher != null) {
             return when (val page = browserPageFetcher.extractRenderedPage(webUrl, collectJkfGallery = true)) {
