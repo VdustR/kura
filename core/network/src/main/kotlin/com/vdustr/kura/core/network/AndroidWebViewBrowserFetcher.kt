@@ -196,13 +196,16 @@ class AndroidWebViewBrowserFetcher(
                         errorResponse: WebResourceResponse?,
                     ) {
                         val status = errorResponse?.statusCode ?: return
-                        if (request?.isForMainFrame == true && status in setOf(401, 403, 503)) {
+                        if (request?.isForMainFrame != true) return
+                        if (status in setOf(401, 403, 503)) {
                             completeOnce(
                                 BrowserPageResult.VerificationRequired(
                                     url = url,
                                     reason = "網站回傳 HTTP $status，請透過內建瀏覽器完成驗證",
                                 ),
                             )
+                        } else {
+                            completeOnce(BrowserPageResult.Error("HTTP $status"))
                         }
                     }
 

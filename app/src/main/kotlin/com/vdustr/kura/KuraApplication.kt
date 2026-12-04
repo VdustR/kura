@@ -137,17 +137,18 @@ class KuraApplication :
     var hiddenSites: Set<SiteId>
         get() {
             val saved = prefs.getStringSet("hidden_sites", emptySet()).orEmpty()
-            val enabledDirectories = prefs.getStringSet("enabled_v2ph_directories", emptySet()).orEmpty()
-            return resolveHiddenSites(customSiteOrder, saved, enabledDirectories)
+            val enabledOptionalSites = prefs.getStringSet("enabled_optional_sites", null)
+                ?: prefs.getStringSet("enabled_v2ph_directories", emptySet()).orEmpty()
+            return resolveHiddenSites(customSiteOrder, saved, enabledOptionalSites)
         }
         set(value) {
             require(customSiteOrder.any { it !in value })
             prefs.edit()
-                .putStringSet("hidden_sites", value.filter { it.v2phDirectory == null }.map { it.name }.toSet())
+                .putStringSet("hidden_sites", value.filter { !it.hiddenByDefault }.map { it.name }.toSet())
                 .putStringSet(
-                    "enabled_v2ph_directories",
+                    "enabled_optional_sites",
                     customSiteOrder.filter {
-                        it.v2phDirectory != null &&
+                        it.hiddenByDefault &&
                             it !in value
                     }.map { it.name }.toSet(),
                 )
@@ -428,10 +429,10 @@ class KuraApplication :
 internal fun resolveHiddenSites(
     order: List<SiteId>,
     hiddenNames: Set<String>,
-    enabledDirectories: Set<String>,
+    enabledOptionalSites: Set<String>,
 ): Set<SiteId> {
     val hidden = order.filterTo(mutableSetOf()) {
-        if (it.v2phDirectory != null) it.name !in enabledDirectories else it.name in hiddenNames
+        if (it.hiddenByDefault) it.name !in enabledOptionalSites else it.name in hiddenNames
     }
     if (hidden.size == order.size) order.firstOrNull()?.let(hidden::remove)
     return hidden

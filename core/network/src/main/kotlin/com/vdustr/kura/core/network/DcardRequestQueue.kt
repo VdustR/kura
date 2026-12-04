@@ -30,6 +30,7 @@ class DcardRequestQueue<K, V>(
                 Request<V>().also { entry ->
                     entry.result = scope.async(start = CoroutineStart.LAZY) {
                         cooldown.requestMutex.withLock {
+                            cooldown.paceRequest()
                             synchronized(pending) {
                                 ensureActive()
                                 entry.dispatched = true

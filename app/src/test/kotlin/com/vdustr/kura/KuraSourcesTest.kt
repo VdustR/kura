@@ -17,10 +17,12 @@ class KuraSourcesTest {
         val directories = SiteId.entries.filter { it.v2phDirectory != null }.toSet()
         assertEquals(18, directories.size)
         assertEquals(18, directories.map { it.v2phDirectory }.distinct().size)
-        assertEquals(directories, resolveHiddenSites(SiteId.entries, emptySet(), emptySet()))
+        val wallChildren = SiteId.entries.filter { it.jkfWallChild }.toSet()
+        assertEquals(setOf("520", "393", "522", "574", "587", "640"), wallChildren.map { it.jkfBoardId }.toSet())
+        assertEquals(directories + wallChildren, resolveHiddenSites(SiteId.entries, emptySet(), emptySet()))
         assertEquals(
-            directories - SiteId.V2PH_TAIWAN + SiteId.EVERIA,
-            resolveHiddenSites(SiteId.entries, setOf("EVERIA"), setOf("V2PH_TAIWAN")),
+            directories + wallChildren - SiteId.JKF_SOCIAL - SiteId.V2PH_TAIWAN + SiteId.EVERIA,
+            resolveHiddenSites(SiteId.entries, setOf("EVERIA"), setOf("V2PH_TAIWAN", "JKF_SOCIAL")),
         )
     }
 
@@ -44,6 +46,8 @@ class KuraSourcesTest {
             minPushCount = { 0 },
         )
 
+        val wall = requireNotNull(registry[SiteId.JKF_BEAUTY_WALL])
+        assertEquals(SiteId.entries.filter { it.jkfWallChild }, wall.defaultBoards.map { it.siteId })
         assertEquals(SiteId.entries.toList(), registry.orderedSiteIds.toList())
     }
 }

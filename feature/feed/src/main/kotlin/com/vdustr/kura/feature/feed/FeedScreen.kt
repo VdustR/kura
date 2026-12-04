@@ -118,6 +118,7 @@ fun FeedScreen(
         onDispose { viewModel.onVisiblePostsChanged(emptyList()) }
     }
 
+    val manualPagination = uiState.selectedSite == SiteId.DCARD_SEX
     val shouldLoadMore by remember(gridState, prefetchAllowed) {
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
@@ -133,7 +134,11 @@ fun FeedScreen(
         uiState.isRefreshing,
         uiState.isLoadingInitial,
     ) {
-        if ((shouldLoadMore || uiState.posts.isEmpty()) && uiState.nextCursor != null && uiState.failure == null) {
+        if (!manualPagination &&
+            (shouldLoadMore || uiState.posts.isEmpty()) &&
+            uiState.nextCursor != null &&
+            uiState.failure == null
+        ) {
             viewModel.loadMore()
         }
     }
@@ -200,6 +205,21 @@ fun FeedScreen(
                 supportedSites = uiState.supportedSites,
                 onSelectSite = { site -> viewModel.selectSite(site) },
             )
+            val boards = viewModel.boards
+            if (boards.size > 1) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    boards.forEach { board ->
+                        FilterChip(
+                            selected = board == viewModel.selectedBoard,
+                            onClick = { viewModel.selectBoard(board.boardKey) },
+                            label = { Text(board.title.removePrefix("JKF ")) },
+                        )
+                    }
+                }
+            }
             if (uiState.selectedSite == SiteId.V2PH || uiState.selectedSite.v2phDirectory != null) {
                 TextButton(onClick = {
                     onRequestVerification(
@@ -212,6 +232,17 @@ fun FeedScreen(
             HorizontalDivider(color = HairlineDivider, thickness = 1.dp)
 
             val failure = uiState.failure
+            if (manualPagination &&
+                failure != null &&
+                failure !is FetchFailure.VerificationRequired &&
+                failure != FetchFailure.WebViewUnavailable
+            ) {
+                TextButton(onClick = {
+                    onRequestVerification("https://www.dcard.tw/f/sex", "Dcard 西斯", "可在網站查看看板狀態。")
+                }) {
+                    Text("用內建瀏覽器查看")
+                }
+            }
             if (failure is FetchFailure.VerificationRequired) {
                 VerificationBanner(
                     failure = failure,
@@ -283,6 +314,15 @@ fun FeedScreen(
                                 )
                             }
 
+                            if (manualPagination &&
+                                uiState.nextCursor != null &&
+                                !uiState.isLoadingMore &&
+                                failure == null
+                            ) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    TextButton(onClick = viewModel::loadMore) { Text("載入下一頁") }
+                                }
+                            }
                             if (uiState.isLoadingMore) {
                                 item(
                                     key = "loading_more",

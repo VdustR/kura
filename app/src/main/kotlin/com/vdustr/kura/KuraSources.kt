@@ -36,28 +36,20 @@ internal fun createSourceRegistry(
             minPushCountProvider = minPushCount,
         ),
     )
-    register(
-        JkfSource(
-            boardCooldown = jkfBoardCooldown,
-            okHttpClient = okHttpClient,
-            mediaResolver = mediaResolver,
-            siteId = SiteId.JKF_CLASSIC_BEAUTY,
-            boardId = "1140",
-            boardTitle = "JKF 經典美圖",
-            browserPageFetcher = webViewBrowserFetcher,
-        ),
-    )
-    register(
-        JkfSource(
-            boardCooldown = jkfBoardCooldown,
-            okHttpClient = okHttpClient,
-            mediaResolver = mediaResolver,
-            siteId = SiteId.JKF_COOL_PHOTO,
-            boardId = "234",
-            boardTitle = "JKF 清涼寫真",
-            browserPageFetcher = webViewBrowserFetcher,
-        ),
-    )
+    SiteId.entries.forEach { site ->
+        val boardId = site.jkfBoardId ?: return@forEach
+        register(
+            JkfSource(
+                boardCooldown = jkfBoardCooldown,
+                okHttpClient = okHttpClient,
+                mediaResolver = mediaResolver,
+                siteId = site,
+                boardId = boardId,
+                boardTitle = site.displayName,
+                browserPageFetcher = webViewBrowserFetcher,
+            ),
+        )
+    }
     register(
         DcardSexSource(
             fetcher = jsonFetcher,

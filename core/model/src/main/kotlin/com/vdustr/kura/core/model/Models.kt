@@ -4,10 +4,27 @@ import kotlinx.serialization.Serializable
 
 /** Supported v1 source identifiers. */
 @Serializable
-enum class SiteId(val displayName: String, val v2phDirectory: String? = null) {
+enum class SiteId(
+    val displayName: String,
+    val v2phDirectory: String? = null,
+    val jkfBoardId: String? = null,
+    val jkfWallChild: Boolean = false,
+) {
     PTT_BEAUTY("PTT 表特"),
-    JKF_CLASSIC_BEAUTY("JKF 經典美圖"),
-    JKF_COOL_PHOTO("JKF 清涼寫真"),
+    JKF_CLASSIC_BEAUTY("JKF 經典美圖", jkfBoardId = "1140"),
+    JKF_COOL_PHOTO("JKF 清涼寫真", jkfBoardId = "234"),
+    JKF_STOCKINGS("JKF 絲襪美腿", jkfBoardId = "603"),
+    JKF_SEXY("JKF 性感激情", jkfBoardId = "525"),
+    JKF_WESTERN("JKF 歐美寫真", jkfBoardId = "661"),
+    JKF_AI_PHOTO("JKF AI寫真", jkfBoardId = "1411"),
+    JKF_COMICS("JKF 情色卡漫", jkfBoardId = "1399"),
+    JKF_BEAUTY_WALL("JKF 美女牆", jkfBoardId = "573"),
+    JKF_SOCIAL("JKF IG推特美女", jkfBoardId = "520", jkfWallChild = true),
+    JKF_ASIAN_PICKS("JKF 亞洲精選美女", jkfBoardId = "393", jkfWallChild = true),
+    JKF_GLOBAL_PICKS("JKF 全球精選美女", jkfBoardId = "522", jkfWallChild = true),
+    JKF_ASIAN_AMATEURS("JKF 亞洲素人美女", jkfBoardId = "574", jkfWallChild = true),
+    JKF_SHOWGIRLS("JKF 亞洲ShowGirl", jkfBoardId = "587", jkfWallChild = true),
+    JKF_COSPLAYERS("JKF 亞洲Coser", jkfBoardId = "640", jkfWallChild = true),
     DCARD_SEX("Dcard 西斯"),
     EVERIA("Everia"),
     BUONDUA("Buondua"),
@@ -35,6 +52,9 @@ enum class SiteId(val displayName: String, val v2phDirectory: String? = null) {
     V2PH_TAIWAN("V2PH・台灣", "/country/taiwan"),
     V2PH_THAILAND("V2PH・泰國", "/country/thailand"),
     V2PH_EUROPE("V2PH・歐美", "/country/europe"),
+    ;
+
+    val hiddenByDefault: Boolean get() = v2phDirectory != null || jkfWallChild
 }
 
 @Serializable

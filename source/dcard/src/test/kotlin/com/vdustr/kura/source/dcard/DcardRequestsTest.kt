@@ -14,6 +14,20 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class DcardRequestsTest {
     @Test
+    fun `new requests share minimum start spacing while duplicate callers reuse the response`() = runTest {
+        val starts = mutableListOf<Long>()
+        val gate = DcardRequests({ _, _ ->
+            starts += testScheduler.currentTime
+            WebViewFetchResult.Success("{}")
+        }, DcardCooldown(elapsedMs = { testScheduler.currentTime }), StandardTestDispatcher(testScheduler))
+        val first = async { gate.fetchJson("board", "list") }
+        val duplicate = async { gate.fetchJson("board", "list") }
+        val second = async { gate.fetchJson("board", "detail") }
+        listOf(first, duplicate, second).forEach { it.await() }
+        assertEquals(listOf(0L, 1_000L), starts)
+    }
+
+    @Test
     fun `cancelled prefetch leaves no queued work and an active 429 blocks the waiting reader`() = runTest {
         val reply = CompletableDeferred<WebViewFetchResult>()
         val calls = mutableListOf<String>()

@@ -6,6 +6,7 @@ import com.vdustr.kura.core.model.SiteId
 
 data class FeedUiState(
     val selectedSite: SiteId = SiteId.PTT_BEAUTY,
+    val selectedBoardKey: String? = null,
     val supportedSites: Set<SiteId> = setOf(SiteId.PTT_BEAUTY),
     val posts: List<PostSummary> = emptyList(),
     val nextCursor: String? = null,
