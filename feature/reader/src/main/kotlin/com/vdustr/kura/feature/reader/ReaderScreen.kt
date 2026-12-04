@@ -868,8 +868,8 @@ private fun FullscreenMediaViewer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val host = remember(currentItem.url) {
-                            Uri.parse(currentItem.url).host ?: currentItem.url
+                        val host = remember(currentItem.sourceUrl) {
+                            Uri.parse(currentItem.sourceUrl).host ?: currentItem.sourceUrl
                         }
                         Text(
                             text = host,
@@ -909,7 +909,7 @@ private fun imageFailureLabel(error: Throwable): String =
 
 @Composable
 private fun MediaErrorCard(item: MediaItem, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    val host = remember(item.url) { Uri.parse(item.url).host ?: "unknown host" }
+    val host = remember(item.sourceUrl) { Uri.parse(item.sourceUrl).host ?: "unknown host" }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, HairlineDivider),
