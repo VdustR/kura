@@ -50,9 +50,8 @@ object KuraHttpClientFactory {
                 .header("User-Agent", userAgent ?: context?.let(::resolveUserAgent) ?: KURA_USER_AGENT)
                 .apply {
                     val url = chain.request().url
-                    if (url.host == "i0.wp.com" && url.encodedPath.startsWith("/pic.4khd.com/") &&
-                        chain.request().header("Accept") == null
-                    ) {
+                    val isFourKhdImage = url.host == "i0.wp.com" && url.encodedPath.startsWith("/pic.4khd.com/")
+                    if (isFourKhdImage && chain.request().header("Accept") == null) {
                         header("Accept", "image/webp,image/jpeg,image/png,image/*;q=0.8")
                     }
                     if (chain.request().header("Accept-Language") == null) {
