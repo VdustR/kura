@@ -62,6 +62,9 @@ class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCoo
                 view.settings.domStorageEnabled = true
                 view.settings.userAgentString = KuraHttpClientFactory.resolveUserAgent(context)
                 view.webViewClient = object : WebViewClient() {
+                    private var verification: WebViewFetchResult.VerificationRequired? = null
+                    private var retryAfter: String? = null
+
                     override fun onReceivedHttpError(
                         view: WebView,
                         request: WebResourceRequest,
@@ -69,14 +72,12 @@ class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCoo
                     ) {
                         if (!request.isForMainFrame) return
                         val status = response.statusCode
+                        retryAfter = response.responseHeaders?.entries?.firstOrNull {
+                            it.key.equals("Retry-After", true)
+                        }?.value
                         when (status) {
-                            401, 403, 503 -> finish(WebViewFetchResult.VerificationRequired(status, "網站需要驗證"))
-                            else -> {
-                                val retry = response.responseHeaders?.entries?.firstOrNull {
-                                    it.key.equals("Retry-After", true)
-                                }?.value
-                                finish(WebViewFetchResult.HttpError(status, "Dcard HTTP $status", retry))
-                            }
+                            401, 403, 503 -> verification = WebViewFetchResult.VerificationRequired(status, "網站需要驗證")
+                            else -> finish(WebViewFetchResult.HttpError(status, "Dcard HTTP $status", retryAfter))
                         }
                     }
 
@@ -90,10 +91,18 @@ class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCoo
 
                     override fun onPageFinished(view: WebView, url: String) {
                         if (finished.get()) return
-                        if (url != apiUrl) {
-                            finish(WebViewFetchResult.VerificationRequired(0, "網站要求驗證或登入"))
-                            return
+                        DcardCooldown.checkErrorDocument(view) { limited ->
+                            if (finished.get() || view.url != url) return@checkErrorDocument
+                            when {
+                                limited -> finish(WebViewFetchResult.HttpError(429, "Dcard 限流", retryAfter))
+                                verification != null -> finish(requireNotNull(verification))
+                                url != apiUrl -> finish(WebViewFetchResult.VerificationRequired(0, "網站要求驗證或登入"))
+                                else -> readJson(view)
+                            }
                         }
+                    }
+
+                    private fun readJson(view: WebView) {
                         val readBody = "document.querySelector('body > pre')?.textContent || document.body.innerText"
                         view.evaluateJavascript(readBody) { raw ->
                             val body = runCatching {

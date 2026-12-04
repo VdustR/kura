@@ -235,3 +235,15 @@ same attachments. The public response reported presentation mode 1, price and
 read permission zero, and 14 image attachments referenced by numeric image
 tags in the article. Samples from the other five child boards used mode 0.
 The rendered editor remains the source for inline galleries.
+
+### Dcard rate-limit documents
+
+On December 4, 2026, a single request to the Dcard board with
+`probe_sources.py`'s `fetch` returned HTTP 403, `cf-mitigated: challenge`,
+and no 1015 marker. A user reported seeing error 1015. Cloudflare describes
+this as a temporary rate limit and warns that repeated retries can extend
+the block. The live probe did not establish the status, duration or response
+headers of the user's block. Android WebView tests use a local server to
+exercise error documents and distinguish them from ordinary verification and
+article content.
+[Cloudflare error 1015](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/)

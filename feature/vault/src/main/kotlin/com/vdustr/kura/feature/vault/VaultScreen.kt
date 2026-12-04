@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,8 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -57,17 +62,23 @@ import kotlinx.coroutines.launch
 @Composable
 fun VaultScreen(
     viewModel: VaultViewModel,
+    visit: Int,
+    lastCompleted: Boolean,
+    saveCompleted: (Boolean) -> Unit,
     onBack: () -> Unit,
     onOpenOriginal: (String, String, String) -> Unit,
     onOpenOfflinePost: (PostDetail) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tasks by viewModel.tasks.collectAsState()
+    val tasks = viewModel.tasks.collectAsState(initial = null).value ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val exports by viewModel.exports.collectAsState()
     var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var completed by rememberSaveable { mutableStateOf(false) }
+    var completed by key(visit) {
+        rememberSaveable { mutableStateOf(initialCompletedTab(tasks, lastCompleted)) }
+    }
+    LaunchedEffect(completed) { saveCompleted(completed) }
     var source by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val notify: (String) -> Unit = { Toast.makeText(context.applicationContext, it, Toast.LENGTH_SHORT).show() }
@@ -101,7 +112,7 @@ fun VaultScreen(
     var failureKey by rememberSaveable { mutableStateOf<String?>(null) }
     tasks.firstOrNull { it.postKey == failureKey && it.status.endsWith("FAILED") }?.let { task ->
         val reason by produceState<String?>(null, task) { value = viewModel.failureReason(task) }
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { failureKey = null },
             title = { Text("封存失敗原因") },
             text = { Text(reason.orEmpty()) },
@@ -114,10 +125,52 @@ fun VaultScreen(
             },
         )
     }
+    val visible = remember(tasks, query, source, completed) {
+        filterArchive(tasks, query, source, completed)
+    }
+    var drawKey by rememberSaveable { mutableStateOf<String?>(null) }
+    if (drawKey != null) {
+        val drawn = visible.firstOrNull { it.postKey == drawKey && completed }
+        if (drawn == null) {
+            LaunchedEffect(drawKey) { drawKey = null }
+        } else {
+            AlertDialog(
+                onDismissRequest = { drawKey = null },
+                text = {
+                    key(drawn.postKey) {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(drawn.title, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "${SiteId.valueOf(drawn.siteId).displayName} · ${drawn.completedCount} 張圖片",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = visible.size > 1,
+                        onClick = { drawKey = drawArchive(visible, drawn.postKey)?.postKey },
+                    ) { Text("重骰") }
+                },
+                dismissButton = { TextButton(onClick = { drawKey = null }) { Text("關閉") } },
+            )
+        }
+    }
     Scaffold(modifier = modifier.fillMaxSize(), topBar = {
         TopAppBar(title = { Text("離線封存") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
         }, actions = {
+            if (completed) {
+                TextButton(
+                    enabled = visible.isNotEmpty(),
+                    onClick = { drawKey = drawArchive(visible)?.postKey },
+                ) { Text("隨機抽一篇") }
+            }
             if (!completed && tasks.any { it.status == "FAILED" || it.status == "PARTIAL_FAILED" }) {
                 TextButton(onClick = viewModel::retryAllFailed) { Text("全部重試") }
             }
@@ -133,9 +186,6 @@ fun VaultScreen(
                 }
             }
             ArchiveFilters(query, { query = it }, source, tasks.map { it.siteId }.distinct()) { source = it }
-            val visible = remember(tasks, query, source, completed) {
-                filterArchive(tasks, query, source, completed)
-            }
             if (visible.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(

@@ -12,9 +12,7 @@ import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,8 +24,7 @@ class VaultViewModel(
     private val vaultStorage: VaultStorage,
 ) : ViewModel() {
 
-    val tasks: StateFlow<List<DownloadTaskEntity>> = downloadDao.observeAllTasks()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tasks = downloadDao.observeAllTasks()
 
     private val exporting = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
     val exports: StateFlow<Map<String, Pair<Int, Int>>> = exporting

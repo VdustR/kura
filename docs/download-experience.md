@@ -17,6 +17,13 @@ WorkManager already owns persistent archive work. Its foreground worker can keep
 
 ## Library and reader controls
 
+Opening the vault from the feed selects Downloaded when it is the only
+nonempty tab. Otherwise it opens the last displayed tab, including after an
+app restart. The selection stays put while tasks update and when returning
+from the reader. In Downloaded, the random draw shows a matching archive's
+title, saved image count and source. Reroll picks a different matching archive
+when one is available. Dismissing the preview returns to the same list.
+
 Swipe horizontally across the feed to select an adjacent visible source. Vertical
 scrolling stays with the current feed. The settings gear groups source visibility
 and ordering, the PTT score threshold, network and cache preferences, and backup.
