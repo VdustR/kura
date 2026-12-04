@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.BrowseFirstQueue
+import com.vdustr.kura.source.api.RequestPriority
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
 import com.vdustr.kura.source.api.loadWithin
@@ -16,8 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 class FeedViewModel(
     private val sources: Map<SiteId, SiteSource>,
@@ -40,7 +40,8 @@ class FeedViewModel(
     )
     val uiState: StateFlow<FeedUiState> = _uiState.asStateFlow()
 
-    private val enrichmentSemaphore = Semaphore(3)
+    @Volatile private var visiblePostIds = emptySet<String>()
+    private val enrichmentSlots = BrowseFirstQueue(3)
     private val enrichmentJobs = mutableMapOf<String, Job>()
     private val savedFeeds = mutableMapOf<SiteId, FeedUiState>()
     private val cursorsBySite = mutableMapOf<SiteId, MutableSet<String>>()
@@ -140,6 +141,7 @@ class FeedViewModel(
      * fast flings do not spin up wasted WebView/network work.
      */
     fun onVisiblePostsChanged(visibleIds: List<String>, prefetchAllowed: Boolean = true) {
+        visiblePostIds = visibleIds.toSet()
         if (visibleIds.isEmpty()) {
             cancelAllEnrichments()
             _uiState.update { it.copy(enrichingIds = emptySet()) }
@@ -149,7 +151,7 @@ class FeedViewModel(
         val posts = state.posts
         if (posts.isEmpty()) return
 
-        val visibleSet = visibleIds.toHashSet()
+        val visibleSet = visiblePostIds
         val visibleIndices = posts.indices.filter { posts[it].id in visibleSet }
         if (visibleIndices.isEmpty()) return
 
@@ -193,9 +195,10 @@ class FeedViewModel(
 
             for (post in candidates) {
                 val source = sources[post.siteId] ?: activeSource() ?: break
-                val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val priority = RequestPriority.WhileVisible { post.id in visiblePostIds }
+                val job = viewModelScope.launch(priority, start = CoroutineStart.LAZY) {
                     try {
-                        val result = enrichmentSemaphore.withPermit {
+                        val result = enrichmentSlots.withPermit {
                             loadWithin(90_000L) { source.fetchPostDetail(post) }
                         }
                         ensureActive()

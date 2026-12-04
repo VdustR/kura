@@ -16,7 +16,6 @@ import com.vdustr.kura.source.api.SourceResult
 import com.vdustr.kura.source.api.useResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -54,8 +53,8 @@ class JkfSource(
     }
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
-        boardCooldown.requestMutex.withLock {
-            boardCooldown.message()?.let { return@withLock SourceResult.Failure(FetchFailure.HttpError(429, it)) }
+        boardCooldown.requests.withPermit {
+            boardCooldown.message()?.let { return@withPermit SourceResult.Failure(FetchFailure.HttpError(429, it)) }
             requestBoardPosts(boardKey, cursor)
         }
 
@@ -281,8 +280,8 @@ class JkfSource(
     }
 
     private suspend fun publicGallery(summary: PostSummary, webUrl: String): SourceResult<PostDetail>? =
-        boardCooldown.requestMutex.withLock {
-            boardCooldown.message()?.let { return@withLock SourceResult.Failure(FetchFailure.HttpError(429, it)) }
+        boardCooldown.requests.withPermit {
+            boardCooldown.message()?.let { return@withPermit SourceResult.Failure(FetchFailure.HttpError(429, it)) }
             withContext(ioDispatcher) {
                 val origin = baseUrl.trimEnd('/')
                 val request = Request.Builder().url("$origin/api/jkf-forum/v1/ArticleThread/${summary.id}")

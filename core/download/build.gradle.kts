@@ -23,6 +23,7 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":source:api"))
     implementation(project(":core:network"))
     api(project(":core:prefetch"))
     api(project(":core:database"))

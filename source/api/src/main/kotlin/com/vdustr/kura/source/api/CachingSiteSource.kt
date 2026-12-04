@@ -38,7 +38,11 @@ class CachingSiteSource(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PostDetail>?): Boolean =
             size > maxDetailEntries
     }
-    private val inFlight = mutableMapOf<String, CompletableDeferred<SourceResult<PostDetail>>>()
+    private class PendingDetail {
+        val result = CompletableDeferred<SourceResult<PostDetail>>()
+        val priority = RequestPriority.Shared()
+    }
+    private val inFlight = mutableMapOf<String, PendingDetail>()
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
         delegate.fetchBoardPosts(boardKey, cursor)
@@ -47,26 +51,35 @@ class CachingSiteSource(
         val parserVersion = if (summary.siteId == SiteId.PTT_BEAUTY) "body-v2:" else ""
         val key = "$parserVersion${summary.siteId.name}:${summary.boardKey}:${summary.id}"
         var owner = false
-        val deferred: CompletableDeferred<SourceResult<PostDetail>> = mutex.withLock {
+        val pending = mutex.withLock {
             detailCache[key]?.takeIf { delegate.canReuseDetail(summary, it) }?.let { cached ->
                 return SourceResult.Success(cached)
             }
-            inFlight[key] ?: CompletableDeferred<SourceResult<PostDetail>>().also {
+            inFlight[key] ?: PendingDetail().also {
                 inFlight[key] = it
                 owner = true
             }
         }
 
-        if (!owner) {
-            return try {
-                deferred.await()
-            } catch (e: CancellationException) {
-                // A visible request can outlive the prefetch that first owned this key.
-                currentCoroutineContext().ensureActive()
-                fetchPostDetail(summary)
+        return pending.priority.withCaller {
+            if (owner) {
+                loadDetail(summary, key, pending)
+            } else {
+                try {
+                    pending.result.await()
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    fetchPostDetail(summary)
+                }
             }
         }
+    }
 
+    private suspend fun loadDetail(
+        summary: PostSummary,
+        key: String,
+        pending: PendingDetail,
+    ): SourceResult<PostDetail> {
         return try {
             val diskCached = runCatching { diskStore?.read(key) }.getOrNull()
             if (diskCached != null && delegate.canReuseDetail(summary, diskCached)) {
@@ -75,11 +88,11 @@ class CachingSiteSource(
                     inFlight.remove(key)
                 }
                 val hit = SourceResult.Success(diskCached)
-                deferred.complete(hit)
+                pending.result.complete(hit)
                 return hit
             }
 
-            val result = delegate.fetchPostDetail(summary)
+            val result = withContext(pending.priority) { delegate.fetchPostDetail(summary) }
             val reusable = (result as? SourceResult.Success)?.data?.takeIf { delegate.canReuseDetail(summary, it) }
             if (reusable != null) {
                 runCatching { diskStore?.write(key, reusable) }
@@ -90,12 +103,12 @@ class CachingSiteSource(
                 }
                 inFlight.remove(key)
             }
-            deferred.complete(result)
+            pending.result.complete(result)
             result
         } catch (t: Throwable) {
             withContext(NonCancellable) {
                 mutex.withLock { inFlight.remove(key) }
-                deferred.completeExceptionally(t)
+                pending.result.completeExceptionally(t)
             }
             throw t
         }

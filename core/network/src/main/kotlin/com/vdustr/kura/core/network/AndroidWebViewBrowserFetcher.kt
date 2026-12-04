@@ -13,6 +13,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.vdustr.kura.core.model.FetchFailure
+import com.vdustr.kura.source.api.BrowseFirstQueue
 import com.vdustr.kura.source.api.BrowserImageFetcher
 import com.vdustr.kura.source.api.BrowserImageResult
 import com.vdustr.kura.source.api.BrowserLink
@@ -22,8 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -42,7 +41,7 @@ class AndroidWebViewBrowserFetcher(
     BrowserImageFetcher {
 
     private val dcardImages = DcardRequestQueue<Pair<String, String?>, BrowserImageResult>(dcardCooldown)
-    private val imageSemaphore = Semaphore(3)
+    private val imageSlots = BrowseFirstQueue(3)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -257,7 +256,7 @@ class AndroidWebViewBrowserFetcher(
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private suspend fun loadImage(url: String, refererUrl: String?, cooldown: DcardCooldown?): BrowserImageResult =
-        imageSemaphore.withPermit {
+        imageSlots.withPermit {
             withContext(Dispatchers.Main) {
                 if (!hasSystemWebView()) {
                     return@withContext BrowserImageResult.Error(

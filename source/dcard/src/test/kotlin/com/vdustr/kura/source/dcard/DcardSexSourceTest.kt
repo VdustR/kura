@@ -4,6 +4,8 @@ import com.vdustr.kura.core.media.DefaultMediaResolver
 import com.vdustr.kura.core.model.FetchFailure
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.CachingSiteSource
+import com.vdustr.kura.source.api.RequestPriority
 import com.vdustr.kura.source.api.SourceResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -13,6 +15,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DcardSexSourceTest {
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun openingAnAlreadyQueuedArchivePromotesItsSharedDocument() = runTest {
+        val calls = mutableListOf<String>()
+        val release = CompletableDeferred<Unit>()
+        val fetcher = DcardRequests({ _, url ->
+            val id = url.substringAfterLast('/')
+            calls += id
+            if (id == "first") release.await()
+            WebViewFetchResult.Success("{}")
+        }, dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val source = CachingSiteSource(DcardSexSource(fetcher, DefaultMediaResolver()))
+        fun post(id: String) = PostSummary(id, SiteId.DCARD_SEX, "sex", id, "", "https://www.dcard.tw/f/sex/p/$id")
+        for (id in listOf("first", "other", "opened")) {
+            async(RequestPriority.Background) { source.fetchPostDetail(post(id)) }
+        }
+        testScheduler.runCurrent()
+        val browsing = async { source.fetchPostDetail(post("opened")) }
+        testScheduler.runCurrent()
+        release.complete(Unit)
+        browsing.await()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("first", "opened", "other"), calls)
+    }
 
     @Test
     fun `simultaneous list requests load the document once`() = runTest {
