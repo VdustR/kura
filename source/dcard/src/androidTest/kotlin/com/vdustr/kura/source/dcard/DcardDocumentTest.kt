@@ -13,6 +13,19 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class DcardDocumentTest {
     @Test
+    fun mainDocumentHttpFailureIsNotAnEmptyGallery() = runBlocking {
+        val fetcher = com.vdustr.kura.core.network.AndroidWebViewBrowserFetcher(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+        )
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(404).setBody("Gone"))
+            server.start()
+            val page = fetcher.extractRenderedPage(server.url("/gone").toString(), 1_000L)
+            assertTrue(page is com.vdustr.kura.source.api.BrowserPageResult.Error && page.message.contains("404"))
+        }
+    }
+
+    @Test
     fun imageLimitStopsANewListRequest() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val cooldown = com.vdustr.kura.core.network.DcardCooldown()

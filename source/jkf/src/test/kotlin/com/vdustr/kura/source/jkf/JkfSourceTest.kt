@@ -43,6 +43,30 @@ class JkfSourceTest {
     }
 
     @Test
+    fun `directory entries keep the child archive identity and public thread URL`() = runTest {
+        val wall = JkfSource(
+            OkHttpClient(),
+            DefaultMediaResolver(),
+            SiteId.JKF_BEAUTY_WALL,
+            "573",
+            "JKF 美女牆",
+            baseUrl = server.url("/").toString(),
+        )
+        for (child in wall.defaultBoards) {
+            server.enqueue(MockResponse().setBody("""{"content":{"articles":[{"id":123}]}}"""))
+            val page = wall.fetchBoardPosts(child.boardKey, "20") as SourceResult.Success
+            assertEquals(
+                "/api/jkf-forum/v1/Article/${child.boardKey}?Paging.Limit=20&Paging.Offset=20",
+                server.takeRequest().path,
+            )
+            val post = page.data.items.single()
+            assertEquals(child.siteId, post.siteId)
+            assertEquals(child.boardKey, post.boardKey)
+            assertEquals(server.url("/thread-123-1-1.html").toString(), post.url)
+        }
+    }
+
+    @Test
     fun `rate limited append blocks both boards until the same cursor can be retried`() = runTest {
         var time = 1_000L
         var deadline = 0L

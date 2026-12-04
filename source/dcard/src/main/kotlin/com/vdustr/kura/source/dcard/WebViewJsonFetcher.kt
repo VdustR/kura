@@ -2,6 +2,8 @@ package com.vdustr.kura.source.dcard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -35,6 +37,7 @@ interface WebViewJsonFetcher {
 /** Reads one JSON document per request using the user's system WebView session. */
 class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCooldown = DcardCooldown.from(context)) :
     WebViewJsonFetcher {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val requests = DcardRequests({ _, apiUrl -> readDocument(apiUrl) }, cooldown)
 
     override suspend fun fetchJson(pageUrl: String, apiUrl: String): WebViewFetchResult =
@@ -49,7 +52,7 @@ class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCoo
                 val finished = AtomicBoolean(false)
                 fun finish(result: WebViewFetchResult) {
                     if (finished.compareAndSet(false, true)) {
-                        view.post { view.destroy() }
+                        mainHandler.post { view.destroy() }
                         if (cont.isActive) cont.resume(result)
                     }
                 }
@@ -105,7 +108,7 @@ class AndroidWebViewJsonFetcher(private val context: Context, cooldown: DcardCoo
                     }
                 }
                 cont.invokeOnCancellation {
-                    if (finished.compareAndSet(false, true)) view.post { view.destroy() }
+                    if (finished.compareAndSet(false, true)) mainHandler.post { view.destroy() }
                 }
                 view.loadUrl(apiUrl)
             }

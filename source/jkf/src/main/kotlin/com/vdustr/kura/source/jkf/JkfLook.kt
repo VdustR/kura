@@ -24,13 +24,21 @@ private data class LookArticle(
     val attachments: List<LookAttachment>,
     val title: String,
     val content: String = "",
+    val price: Int? = null,
+    val readPermission: Int? = null,
+    val mediaPresentationMode: Int? = null,
 )
 
 @Serializable
 private data class LookBoard(val adultConfirmType: Int)
 
 @Serializable
-private data class LookAttachment(val fileType: Int)
+private data class LookAttachment(
+    val fileType: Int,
+    val source: String? = null,
+    val status: Int? = null,
+    val state: Int? = null,
+)
 
 private val lookJson = Json { ignoreUnknownKeys = true }
 
@@ -43,14 +51,37 @@ internal fun lookArticle(body: String, id: String): PostSummary? {
     ) {
         return null
     }
-    val site = when (article.boardId) {
-        1140 -> SiteId.JKF_CLASSIC_BEAUTY
-        234 -> SiteId.JKF_COOL_PHOTO
-        else -> return null
-    }
+    val site =
+        SiteId.entries.firstOrNull { it.jkfBoardId == article.boardId.toString() && it != SiteId.JKF_BEAUTY_WALL }
+            ?: return null
     val prefix = if (article.boardConfig.adultConfirmType > 0) "/p" else ""
     val url = "https://jkforum.net$prefix/thread-$id-1-1.html"
     return PostSummary(id, site, article.boardId.toString(), article.title, "", url)
+}
+
+private val attachmentTag = Regex("""\[img]([0-9]+)\[/img]""", RegexOption.IGNORE_CASE)
+
+internal data class PublicGallery(val ids: List<String>, val text: String = "")
+
+internal fun parsePublicGallery(body: String, summary: PostSummary): PublicGallery? {
+    val article = lookJson.decodeFromString<LookResponse>(body).content ?: return PublicGallery(emptyList())
+    if (article.id.toString() != summary.id ||
+        article.boardId.toString() != summary.boardKey ||
+        article.boardConfig.adultConfirmType != 0 ||
+        article.price != 0 ||
+        article.readPermission != 0 ||
+        article.content.contains("[hide", ignoreCase = true) ||
+        article.content.contains("[price", ignoreCase = true)
+    ) {
+        return PublicGallery(emptyList())
+    }
+    if (article.mediaPresentationMode != 1) return null
+    val available = article.attachments.filter { it.fileType == 1 && it.status == 1 && it.state == 0 }
+        .mapNotNull { it.source }.toSet()
+    val ids = attachmentTag.findAll(article.content).map {
+        it.groupValues[1]
+    }.filter { it in available }.distinct().toList()
+    return PublicGallery(ids, attachmentTag.replace(article.content, "").trim())
 }
 
 suspend fun resolveJkfLook(client: OkHttpClient, id: String): PostSummary? = withContext(Dispatchers.IO) {

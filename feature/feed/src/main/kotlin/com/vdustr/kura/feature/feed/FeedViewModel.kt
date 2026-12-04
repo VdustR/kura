@@ -50,7 +50,12 @@ class FeedViewModel(
     private var pendingEnrichJob: Job? = null
 
     private fun activeSource(): SiteSource? = sources[_uiState.value.selectedSite]
-    private fun activeBoardKey(): String = activeSource()?.defaultBoards?.firstOrNull()?.boardKey ?: "Beauty"
+    val boards get() = activeSource()?.defaultBoards.orEmpty()
+
+    val selectedBoard get() = boards.firstOrNull { it.boardKey == _uiState.value.selectedBoardKey }
+        ?: boards.firstOrNull()
+
+    private fun activeBoardKey(): String = selectedBoard?.boardKey ?: "Beauty"
 
     init {
         loadInitial()
@@ -187,7 +192,7 @@ class FeedViewModel(
             }
 
             for (post in candidates) {
-                val source = activeSource() ?: break
+                val source = sources[post.siteId] ?: activeSource() ?: break
                 val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
                     try {
                         val result = enrichmentSemaphore.withPermit {
@@ -236,6 +241,21 @@ class FeedViewModel(
                 job.start()
             }
         }
+    }
+
+    fun selectBoard(boardKey: String) {
+        if (boardKey == activeBoardKey() || boards.none { it.boardKey == boardKey }) return
+        boardJob?.cancel()
+        cancelAllEnrichments()
+        consumedCursors.clear()
+        val state = _uiState.value
+        _uiState.value =
+            FeedUiState(
+                selectedSite = state.selectedSite,
+                supportedSites = state.supportedSites,
+                selectedBoardKey = boardKey,
+            )
+        loadInitial()
     }
 
     fun selectSite(siteId: SiteId) {

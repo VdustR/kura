@@ -22,7 +22,7 @@ private val articleRoutes = mapOf(
 
 internal sealed interface LinkDestination {
     data class Reader(val post: PostSummary) : LinkDestination
-    data class Look(val url: String) : LinkDestination
+    data class JkfLookup(val url: String, val id: String) : LinkDestination
 }
 
 private val lookPath = Regex("/(?:p/)?look/[0-9]+/?")
@@ -38,9 +38,17 @@ internal fun resolveSharedLink(text: String, posts: List<PostSummary>, site: Sit
             url.password.isEmpty() &&
             url.port == (if (url.isHttps) 443 else 80)
         ) {
-            return LinkDestination.Look(url.toString())
+            return LinkDestination.JkfLookup(url.toString(), url.pathSegments.last { it.isNotEmpty() })
         }
-        resolveArticleLink(input, posts, site)?.let { return LinkDestination.Reader(it) }
+        resolveArticleLink(input, posts, site)?.let { post ->
+            if (url.host.removePrefix("www.") == "jkforum.net" &&
+                url.encodedPath.startsWith("/thread-") &&
+                post !in posts
+            ) {
+                return LinkDestination.JkfLookup(url.toString(), post.id)
+            }
+            return LinkDestination.Reader(post)
+        }
     }
     return null
 }
@@ -62,11 +70,11 @@ internal fun resolveArticleLink(raw: String, knownPosts: List<PostSummary>, acti
         known?.host?.removePrefix("www.") == host && known.encodedPath.trimEnd('/') == path.trimEnd('/')
     }?.let { return it }
     val id = route.path.matchEntire(path)?.groupValues?.get(1) ?: return null
-    val classic = host == "jkforum.net" && activeSite == SiteId.JKF_CLASSIC_BEAUTY
-    val site = if (classic) activeSite else route.site
+    val fromJkfBoard = host == "jkforum.net" && activeSite.jkfBoardId != null && activeSite != SiteId.JKF_BEAUTY_WALL
+    val site = if (fromJkfBoard) activeSite else route.site
     val canonical = url.newBuilder().scheme("https").port(443).query(null).fragment(null)
     if (host == "jkforum.net") canonical.host(host)
     if (site == SiteId.V2PH) canonical.host("www.v2ph.com")
     val title = url.pathSegments.lastOrNull { it.isNotBlank() }.orEmpty().removeSuffix(".html").replace('-', ' ')
-    return PostSummary(id, site, if (classic) "1140" else route.board, title, "", canonical.build().toString())
+    return PostSummary(id, site, site.jkfBoardId ?: route.board, title, "", canonical.build().toString())
 }

@@ -47,7 +47,10 @@ on next launch. Cancellation and validation failures keep the active library.
 Kura checks for unfinished Room tasks when the app starts and when the activity
 returns to the foreground. WorkManager's unique work policy keeps any existing
 scheduled worker. Scheduling failures and exhausted worker retries leave a
-retryable task in the library. A stopped worker preserves its cancellation.
+retryable task in the library. On a worker stop, active tasks return to the queue before another worker for
+that site can start. Completed originals and explicit pauses are preserved.
+User-requested work on Android 12 and later requests expedited scheduling,
+with ordinary scheduling when the expedited quota is exhausted.
 
 When a reader, cover or prefetch request successfully loads an original URL,
 active archives referencing that URL can copy the original bytes from disk.

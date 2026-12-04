@@ -19,6 +19,58 @@ import java.util.UUID
 
 class ArchiveQueueTest {
     @Test
+    fun stoppedWorkerQueuesRemainingOriginalAndResumesAfterReturning() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as KuraApplication
+        val dao = app.database.downloadDao()
+        val nonce = UUID.randomUUID().toString()
+        val key = "PTT_BEAUTY:$nonce"
+        val manager = androidx.work.WorkManager.getInstance(app)
+        val activity = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 25_000
+            val url = "https://127.0.0.1:${server.localPort}/$nonce"
+            val task =
+                DownloadTaskEntity(key, "PTT_BEAUTY", "Beauty", nonce, "Interrupted", url, null, 2, 0, "QUEUED", 1, 1)
+            val items = (0..1).map {
+                DownloadItemEntity("$key:$it", key, "$it", it, "$url/$it", "NONE", false, status = "QUEUED")
+            }
+            try {
+                dao.saveArchive(task, items)
+                app.vaultStorage.writeMediaAtomically(
+                    SiteId.PTT_BEAUTY,
+                    nonce,
+                    0,
+                    "0",
+                    "jpg",
+                    byteArrayOf(1).inputStream(),
+                )
+                activity.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                app.postDownloadManager.resumePending()
+                server.accept().use {
+                    assertEquals(1, dao.getTask(key)?.completedCount)
+                    manager.cancelUniqueWork("kura_dl_$key").result.get()
+                    withTimeout(5_000) { dao.observeTask(key).first { it?.status == "QUEUED" } }
+                }
+                app.vaultStorage.writeMediaAtomically(
+                    SiteId.PTT_BEAUTY,
+                    nonce,
+                    1,
+                    "1",
+                    "jpg",
+                    byteArrayOf(2).inputStream(),
+                )
+                activity.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                val done = withTimeout(20_000) { dao.observeTask(key).first { it?.status == "COMPLETED" } }
+                assertEquals(2, done?.completedCount)
+            } finally {
+                activity.close()
+                app.postDownloadManager.deleteArchivedPost(key)
+            }
+        }
+        Unit
+    }
+
+    @Test
     fun unavailableArticleRetainsReasonBeforeAnyImageExists() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as KuraApplication
         val id = UUID.randomUUID().toString()

@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                 var activeReaderVm by remember { mutableStateOf<ReaderViewModel?>(null) }
                 val feedUiState by feedViewModel.uiState.collectAsState()
                 val siteScrollState = rememberScrollState()
-                val feedGridStates = remember { mutableMapOf<SiteId, LazyGridState>() }
+                val feedGridStates = remember { mutableMapOf<Pair<SiteId, String?>, LazyGridState>() }
                 var pttMinPushCount by remember { mutableIntStateOf(app.pttMinPushCount) }
                 var viewerReverseHorizontal by remember { mutableStateOf(app.viewerReverseHorizontal) }
 
@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                         onReset = {
                             orderedSites = SiteId.entries.filter { it in siteSources }
                             app.customSiteOrder = orderedSites
-                            hiddenSites = orderedSites.filter { it.v2phDirectory != null }.toSet()
+                            hiddenSites = orderedSites.filter { it.hiddenByDefault }.toSet()
                             app.hiddenSites = hiddenSites
                             if (feedUiState.selectedSite in
                                 hiddenSites
@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                var pendingLook by remember { mutableStateOf<String?>(null) }
+                var pendingLook by remember { mutableStateOf<LinkDestination.JkfLookup?>(null) }
                 if (pendingLook != null) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { pendingLook = null },
@@ -209,27 +209,32 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 androidx.compose.runtime.LaunchedEffect(pendingLook) {
-                    val original = pendingLook ?: return@LaunchedEffect
-                    val id = android.net.Uri.parse(original).lastPathSegment.orEmpty()
+                    val lookup = pendingLook ?: return@LaunchedEffect
                     val post = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                        com.vdustr.kura.source.jkf.resolveJkfLook(app.okHttpClient, id)
+                        com.vdustr.kura.source.jkf.resolveJkfLook(app.okHttpClient, lookup.id)
                     }
                     if (post != null) {
                         currentScreen = AppScreen.Reader(post)
                     } else {
                         verificationLauncher.launch(
-                            WebViewVerificationRequest(original, "JKF Look", "", browseOnly = true),
+                            WebViewVerificationRequest(lookup.url, "JKF", "", browseOnly = true),
                         )
                     }
                     pendingLook = null
                 }
                 fun openLink(text: String): Boolean {
-                    when (val link = resolveSharedLink(text, feedUiState.posts, feedUiState.selectedSite)) {
+                    when (
+                        val link = resolveSharedLink(
+                            text,
+                            feedUiState.posts,
+                            feedViewModel.selectedBoard?.siteId ?: feedUiState.selectedSite,
+                        )
+                    ) {
                         is LinkDestination.Reader -> {
                             pendingLook = null
                             currentScreen = AppScreen.Reader(link.post)
                         }
-                        is LinkDestination.Look -> pendingLook = link.url
+                        is LinkDestination.JkfLookup -> pendingLook = link
                         null -> return false
                     }
                     return true
@@ -275,11 +280,15 @@ class MainActivity : ComponentActivity() {
                             viewModel = feedViewModel,
                             onOpenArticleLink = ::openLink,
                             onOpenSettings = { settingsOpen = true },
-                            prefetchAllowed = prefetchAllowed,
+                            prefetchAllowed = prefetchAllowed && feedUiState.selectedSite != SiteId.DCARD_SEX,
                             orderedSites = orderedSites,
                             hiddenSites = hiddenSites,
                             siteScrollState = siteScrollState,
-                            gridState = feedGridStates.getOrPut(feedUiState.selectedSite) { LazyGridState() },
+                            gridState = feedGridStates.getOrPut(
+                                feedUiState.selectedSite to feedViewModel.selectedBoard?.boardKey,
+                            ) {
+                                LazyGridState()
+                            },
                             onPostClick = { post ->
                                 currentScreen = AppScreen.Reader(summary = post)
                             },
@@ -382,7 +391,7 @@ class MainActivity : ComponentActivity() {
                             },
                             viewModel = readerViewModel,
                             onOpenSettings = { settingsOpen = true },
-                            prefetchAllowed = prefetchAllowed,
+                            prefetchAllowed = prefetchAllowed && screen.summary.siteId != SiteId.DCARD_SEX,
                             smartPrefetcher = app.smartPrefetcher,
                             vaultMediaLocator = app.vaultStorage,
                             isOfflineVault = screen.offlineDetail != null,

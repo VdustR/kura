@@ -159,6 +159,11 @@ class PostDownloadManager(
 
     private suspend fun scheduleWorker(postKey: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val work = OneTimeWorkRequestBuilder<PostDownloadWorker>()
+            .apply {
+                if (android.os.Build.VERSION.SDK_INT >= 31 && policy == ExistingWorkPolicy.APPEND_OR_REPLACE) {
+                    setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                }
+            }
             .setInputData(Data.Builder().putString(PostDownloadWorker.KEY_POST_KEY, postKey).build())
             .build()
         try {
@@ -168,7 +173,7 @@ class PostDownloadManager(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: java.util.concurrent.ExecutionException) {
-            dao.finishAttempt(postKey)
+            dao.finishAttempt(postKey, failure.cause?.localizedMessage ?: failure.localizedMessage)
         }
     }
 

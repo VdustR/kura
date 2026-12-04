@@ -31,13 +31,13 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         val provider = applicationContext as DownloadDependenciesProvider
         val dao = provider.database.downloadDao()
         val task = inputData.getString(KEY_POST_KEY)?.let { dao.getTask(it) } ?: return Result.success()
-        return try {
-            albumLanes.run(task.sourceUrl) {
+        return albumLanes.run(task.sourceUrl) {
+            try {
                 val current = dao.getTask(task.postKey) ?: return@run Result.success()
                 if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
+                setForeground(notification(current, current.completedCount))
                 if (current.totalCount == 0) {
                     if (dao.setActiveStatus(task.postKey, "DOWNLOADING") == 0) return@run Result.success()
-                    setForeground(notification(current, 0))
                     val reason = provider.prepareArchive(current)
                     if (reason != null && dao.getTask(task.postKey)?.totalCount == 0) {
                         dao.finishAttempt(task.postKey, reason)
@@ -48,17 +48,24 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
                 if (ready.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()
                 check(ready.totalCount > 0)
                 download(provider, ready)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            android.util.Log.w("KuraArchive", "Archive worker interrupted on attempt ${runAttemptCount + 1}", failure)
-            if (runAttemptCount < 2) {
-                dao.setActiveStatus(task.postKey, "QUEUED")
-                Result.retry()
-            } else {
-                dao.finishAttempt(task.postKey, failure.localizedMessage)
-                Result.failure()
+            } catch (cancelled: CancellationException) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    dao.setActiveStatus(task.postKey, "QUEUED")
+                }
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w(
+                    "KuraArchive",
+                    "Archive worker interrupted on attempt ${runAttemptCount + 1}",
+                    failure,
+                )
+                if (runAttemptCount < 2) {
+                    dao.setActiveStatus(task.postKey, "QUEUED")
+                    Result.retry()
+                } else {
+                    dao.finishAttempt(task.postKey, failure.localizedMessage)
+                    Result.failure()
+                }
             }
         }
     }
@@ -67,7 +74,6 @@ class PostDownloadWorker(appContext: Context, params: WorkerParameters) : Corout
         val dao = provider.database.downloadDao()
         val site = SiteId.valueOf(task.siteId)
         if (dao.setActiveStatus(task.postKey, "DOWNLOADING") == 0) return Result.success()
-        setForeground(notification(task, task.completedCount))
         val items = dao.getItemsForTask(task.postKey)
         // Commit available originals before a slow network miss can hold up this album.
         for (item in items) {

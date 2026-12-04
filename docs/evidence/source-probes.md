@@ -201,3 +201,37 @@ boardConfig.adultConfirmType (positive values use the /p prefix). For Look ID
 780675001772896, ArticleThread returned the same ID, board 1140, adultConfirmType 1,
 and image cover type 1. The corresponding URL is /p/thread-780675001772896-1-1.html.
 A 200 response to a forum page alone also occurs with the site shell.
+
+### JKF board directory and Dcard responses (December 4, 2026)
+
+Using the probe's plain GET helper, all 14 supplied web links and board metadata
+endpoints returned HTTP 200. With a limit of two, every article board returned
+two records. The metadata supplied the following titles and routes.
+
+| Board IDs | Board titles in the same order | Article route |
+| --- | --- | --- |
+| 234, 603, 525, 661, 1140, 1411, 1399 | 清涼寫真, 絲襪美腿, 性感激情, 歐美寫真, 經典美圖, AI寫真, 情色卡漫 | Adult confirmation type 1, `/p/thread-…` |
+| 520, 393, 522, 574, 587, 640 | IG推特美女, 亞洲精選美女, 全球精選美女, 亞洲素人美女, 亞洲ShowGirl, 亞洲Coser | Adult confirmation type 0, `/thread-…` |
+
+[美女牆 metadata](https://jkforum.net/api/jkf-forum/v1/Board/573) reported zero
+articles and seven child boards, including the six image boards above and video
+board 610. Its article endpoint returned an empty page at offsets starting at
+zero. Kura's directory opens the six requested image boards by their own IDs.
+
+One article from board 520 returned HTTP 200 at its public thread URL and 404
+when the same path included the adult section prefix. A directory entry must
+retain its child board ID and route when opened or archived.
+
+The Dcard board page and the public list API both returned HTTP 403 from
+Cloudflare on this network. This probe did not reproduce a live 429 or
+establish the outcome in a user's browser session.
+
+In a fresh Chromium session, the board 520 sample (thread 802291943701547)
+contained no images in its editor after rendering. Its sibling grid inside
+`.thread-content` showed five numbered attachment URLs. Clicking the first
+preview opened `/look/802291943701547`; the page requested
+`/api/jkf-forum/v1/ArticleThread/802291943701547` and showed the first of the
+same attachments. The public response reported presentation mode 1, price and
+read permission zero, and 14 image attachments referenced by numeric image
+tags in the article. Samples from the other five child boards used mode 0.
+The rendered editor remains the source for inline galleries.

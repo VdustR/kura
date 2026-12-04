@@ -171,7 +171,11 @@ internal object LibraryBackup {
                 db.close()
             }
             val settings = data.settings
-            val enabledDirectories = SiteId.entries.filter { it.v2phDirectory != null && it.name !in settings.hidden }
+            val enabledOptionalSites = SiteId.entries.filter {
+                it.hiddenByDefault &&
+                    it.name in settings.order &&
+                    it.name !in settings.hidden
+            }
                 .map { it.name }.toSet()
             val editor = app.getSharedPreferences(prefsName, 0).edit()
             editor.putInt("image_cache_mib", settings.cacheMiB)
@@ -180,7 +184,7 @@ internal object LibraryBackup {
             editor.putBoolean("viewer_reverse_horizontal", settings.reverse)
             editor.putString("site_order", settings.order.joinToString(","))
             editor.putStringSet("hidden_sites", settings.hidden)
-            editor.putStringSet("enabled_v2ph_directories", enabledDirectories)
+            editor.putStringSet("enabled_optional_sites", enabledOptionalSites)
             check(editor.commit())
             val browser = app.getSharedPreferences(browserName, 0).edit()
             check(browser.putString("userAgent", settings.userAgent).commit())

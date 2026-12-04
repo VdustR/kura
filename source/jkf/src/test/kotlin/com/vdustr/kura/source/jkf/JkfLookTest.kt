@@ -7,6 +7,28 @@ import org.junit.Test
 
 class JkfLookTest {
     @Test
+    fun `public attachment gallery requires matching unrestricted article and active referenced images`() {
+        val body = """{"content":{"id":123,"boardId":520,"boardConfig":{"adultConfirmType":0},
+            "price":0,"readPermission":0,"mediaPresentationMode":1,"coverType":1,"title":"Gallery",
+            "content":"[img]42[/img][img]41[/img][img]43[/img][img]42[/img]",
+            "attachments":[{"fileType":1,"source":"41","status":1,"state":0},{"fileType":1,"source":"42","status":1,"state":0},
+            {"fileType":1,"source":"43","status":0,"state":0},{"fileType":1,"source":"44","status":1,"state":0}]}}"""
+        val summary = requireNotNull(lookArticle(body, "123"))
+        assertEquals(listOf("42", "41"), parsePublicGallery(body, summary)?.ids)
+        assertEquals(emptyList<String>(), parsePublicGallery(body, summary.copy(boardKey = "522"))?.ids)
+        assertNull(
+            parsePublicGallery(body.replace("\"mediaPresentationMode\":1", "\"mediaPresentationMode\":0"), summary),
+        )
+        listOf("price", "readPermission", "adultConfirmType").forEach { field ->
+            assertEquals(
+                emptyList<String>(),
+                parsePublicGallery(body.replace("\"$field\":0", "\"$field\":1"), summary)?.ids,
+            )
+        }
+        assertEquals(emptyList<String>(), parsePublicGallery(body.replace("[img]42", "[hide][img]42"), summary)?.ids)
+    }
+
+    @Test
     fun `only matching image articles on supported boards enter the reader`() {
         val body = """{"content":{"id":123,"boardId":1140,"boardConfig":{"adultConfirmType":1},
             "coverType":1,"attachments":[{"fileType":1}],"title":"Album"}}"""

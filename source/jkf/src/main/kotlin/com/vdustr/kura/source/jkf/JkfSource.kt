@@ -38,14 +38,20 @@ class JkfSource(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    override val defaultBoards: List<Board> = listOf(
-        Board(
-            siteId = siteId,
-            boardKey = boardId,
-            title = boardTitle,
-            isAdult = true,
-        ),
-    )
+    override val defaultBoards: List<Board> = if (siteId == SiteId.JKF_BEAUTY_WALL) {
+        SiteId.entries.filter { it.jkfWallChild }.map {
+            Board(it, requireNotNull(it.jkfBoardId), it.displayName, isAdult = false)
+        }
+    } else {
+        listOf(
+            Board(
+                siteId = siteId,
+                boardKey = boardId,
+                title = boardTitle,
+                isAdult = !siteId.jkfWallChild,
+            ),
+        )
+    }
 
     override suspend fun fetchBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
         boardCooldown.requestMutex.withLock {
@@ -55,7 +61,9 @@ class JkfSource(
 
     private suspend fun requestBoardPosts(boardKey: String, cursor: String?): SourceResult<PostPage> =
         withContext(ioDispatcher) {
-            val activeBoard = boardKey.ifBlank { boardId }
+            val board = defaultBoards.firstOrNull { it.boardKey == boardKey } ?: defaultBoards.first()
+            val activeBoard = board.boardKey
+            val prefix = if (board.isAdult) "/p" else ""
             val offset = cursor?.toIntOrNull() ?: 0
             val url = "${baseUrl.trimEnd('/')}/api/jkf-forum/v1/Article/$activeBoard" +
                 "?Paging.Limit=$PAGE_LIMIT&Paging.Offset=$offset"
@@ -75,9 +83,9 @@ class JkfSource(
                     if (response.code == 401 || response.code == 403 || body.contains("\"403000\"")) {
                         return@withContext SourceResult.Failure(
                             FetchFailure.VerificationRequired(
-                                siteId = siteId,
-                                verificationUrl = "${baseUrl.trimEnd('/')}/p/forum-$activeBoard-1.html",
-                                reason = "$boardTitle 需要透過內建瀏覽器完成年齡或帳號驗證",
+                                siteId = board.siteId,
+                                verificationUrl = "${baseUrl.trimEnd('/')}$prefix/forum-$activeBoard-1.html",
+                                reason = "${board.title} 需要透過內建瀏覽器完成年齡或帳號驗證",
                             ),
                         )
                     }
@@ -92,11 +100,11 @@ class JkfSource(
                     val items = articles.map { dto ->
                         PostSummary(
                             id = dto.id.toString(),
-                            siteId = siteId,
+                            siteId = board.siteId,
                             boardKey = activeBoard,
                             title = dto.title,
                             author = dto.creatorName.ifBlank { "-" },
-                            url = "${baseUrl.trimEnd('/')}/p/thread-${dto.id}-1-1.html",
+                            url = "${baseUrl.trimEnd('/')}$prefix/thread-${dto.id}-1-1.html",
                             coverUrl = dto.cover?.takeIf {
                                 it > 0 && dto.coverType == 1
                             }?.let { "${baseUrl.trimEnd('/')}/attachment/$it" },
@@ -134,8 +142,17 @@ class JkfSource(
         }
         val webUrl = "${baseUrl.trimEnd('/')}$prefix$thread"
 
+        if (prefix.isEmpty() && summary.siteId.jkfWallChild) {
+            publicGallery(summary, webUrl)?.let { return it }
+        }
         if (browserPageFetcher != null) {
-            return when (val page = browserPageFetcher.extractRenderedPage(webUrl, collectJkfGallery = true)) {
+            return when (
+                val page = browserPageFetcher.extractRenderedPage(
+                    webUrl,
+                    maxWaitMs = 25_000L,
+                    collectJkfGallery = true,
+                )
+            ) {
                 BrowserPageResult.Unavailable -> SourceResult.Failure(FetchFailure.WebViewUnavailable)
                 is BrowserPageResult.VerificationRequired -> SourceResult.Failure(
                     FetchFailure.VerificationRequired(
@@ -147,41 +164,7 @@ class JkfSource(
                 is BrowserPageResult.Error -> SourceResult.Failure(
                     FetchFailure.NetworkError(page.message),
                 )
-                is BrowserPageResult.Success -> {
-                    val seen = LinkedHashSet<String>()
-                    val mediaItems = mutableListOf<MediaItem>()
-                    for ((idx, rawUrl) in page.imageUrls.withIndex()) {
-                        val resolved = mediaResolver.resolve(rawUrl, idx) ?: continue
-                        if (seen.add(resolved.url)) {
-                            mediaItems.add(
-                                resolved.copy(
-                                    id = "${summary.id}-${mediaItems.size}",
-                                    fetchViaBrowser = true,
-                                ),
-                            )
-                        }
-                    }
-                    if (mediaItems.isEmpty()) {
-                        SourceResult.Failure(
-                            FetchFailure.VerificationRequired(
-                                siteId = siteId,
-                                verificationUrl = webUrl,
-                                reason = "$boardTitle 需要透過內建瀏覽器完成驗證後才能檢視圖片",
-                            ),
-                        )
-                    } else {
-                        SourceResult.Success(
-                            PostDetail(
-                                summary = summary.withFallbackCover(mediaItems.firstOrNull()).copy(
-                                    imageCountHint = summary.imageCountHint ?: mediaItems.size,
-                                ),
-                                gallerySettled = page.gallerySettled,
-                                bodyText = page.text,
-                                mediaItems = mediaItems,
-                            ),
-                        )
-                    }
-                }
+                is BrowserPageResult.Success -> galleryDetail(summary, page.imageUrls, page.text, page.gallerySettled)
             }
         }
 
@@ -269,6 +252,73 @@ class JkfSource(
             }
         }
     }
+
+    private suspend fun galleryDetail(
+        summary: PostSummary,
+        urls: List<String>,
+        text: String,
+        settled: Boolean?,
+    ): SourceResult<PostDetail> {
+        val seen = mutableSetOf<String>()
+        val items = buildList {
+            for ((idx, url) in urls.withIndex()) {
+                val media = mediaResolver.resolve(url, idx) ?: continue
+                if (seen.add(media.url)) add(media.copy(id = "${summary.id}-$size", fetchViaBrowser = true))
+            }
+        }
+        if (items.isEmpty()) return SourceResult.Failure(FetchFailure.ParseError("未能從文章取得圖片，可用內建瀏覽器查看原文。"))
+        return SourceResult.Success(
+            PostDetail(
+                summary = summary.withFallbackCover(items.first()).copy(
+                    imageCountHint =
+                    summary.imageCountHint ?: items.size,
+                ),
+                bodyText = text,
+                mediaItems = items,
+                gallerySettled = settled,
+            ),
+        )
+    }
+
+    private suspend fun publicGallery(summary: PostSummary, webUrl: String): SourceResult<PostDetail>? =
+        boardCooldown.requestMutex.withLock {
+            boardCooldown.message()?.let { return@withLock SourceResult.Failure(FetchFailure.HttpError(429, it)) }
+            withContext(ioDispatcher) {
+                val origin = baseUrl.trimEnd('/')
+                val request = Request.Builder().url("$origin/api/jkf-forum/v1/ArticleThread/${summary.id}")
+                    .header("Accept", "application/json").build()
+                try {
+                    okHttpClient.newCall(request).useResponse { response ->
+                        if (response.code == 429) {
+                            val notice = boardCooldown.record(response.header("Retry-After"))
+                            return@withContext SourceResult.Failure(FetchFailure.HttpError(429, notice))
+                        }
+                        if (response.code in setOf(401, 403)) {
+                            return@withContext SourceResult.Failure(
+                                FetchFailure.VerificationRequired(summary.siteId, webUrl, "請在內建瀏覽器確認相簿的瀏覽權限"),
+                            )
+                        }
+                        if (!response.isSuccessful) {
+                            return@withContext SourceResult.Failure(
+                                FetchFailure.HttpError(response.code, "JKF HTTP ${response.code}"),
+                            )
+                        }
+                        val gallery =
+                            parsePublicGallery(response.body?.string().orEmpty(), summary) ?: return@withContext null
+                        if (gallery.ids.isEmpty()) {
+                            return@withContext SourceResult.Failure(
+                                FetchFailure.VerificationRequired(summary.siteId, webUrl, "請在內建瀏覽器查看此相簿"),
+                            )
+                        }
+                        galleryDetail(summary, gallery.ids.map { "$origin/attachment/$it" }, gallery.text, true)
+                    }
+                } catch (failure: IOException) {
+                    SourceResult.Failure(FetchFailure.NetworkError(failure.message ?: "Network error"))
+                } catch (failure: kotlinx.serialization.SerializationException) {
+                    SourceResult.Failure(FetchFailure.ParseError(failure.message ?: "Invalid gallery"))
+                }
+            }
+        }
 
     companion object {
         private const val PAGE_LIMIT = 20
