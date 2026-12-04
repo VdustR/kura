@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.vdustr.kura.core.database.DownloadStatus
+import com.vdustr.kura.core.database.DownloadTaskEntity
 import com.vdustr.kura.core.download.VaultExporter
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
@@ -77,6 +78,10 @@ fun VaultScreen(
     val tasks = viewModel.tasks.collectAsState(initial = null).value ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    fun openArchive(task: DownloadTaskEntity) {
+        scope.launch { viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost) }
+    }
+
     val exports by viewModel.exports.collectAsState()
     var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
     var completed by key(visit) {
@@ -165,12 +170,18 @@ fun VaultScreen(
                     }
                 },
                 confirmButton = {
+                    TextButton(onClick = {
+                        drawKey = null
+                        openArchive(drawn)
+                    }) { Text("開啟文章") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { drawKey = null }) { Text("關閉") }
                     TextButton(
                         enabled = visible.size > 1,
                         onClick = { drawKey = drawArchive(visible, drawn.postKey)?.postKey },
                     ) { Text("重骰") }
                 },
-                dismissButton = { TextButton(onClick = { drawKey = null }) { Text("關閉") } },
             )
         }
     }
@@ -238,9 +249,7 @@ fun VaultScreen(
                             imageCountHint = task.totalCount,
                         )
                     val progress = exports[task.postKey]
-                    PostCoverCard(post, true, false, onClick = {
-                        scope.launch { viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost) }
-                    }) {
+                    PostCoverCard(post, true, false, onClick = { openArchive(task) }) {
                         val status = when (task.status) {
                             DownloadStatus.DOWNLOADING.name -> if (task.totalCount == 0) "正在取得圖片清單" else "下載中"
                             DownloadStatus.COMPLETED.name -> "已下載"
