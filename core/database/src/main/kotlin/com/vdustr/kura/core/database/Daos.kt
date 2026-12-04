@@ -29,6 +29,18 @@ interface ReadHistoryDao {
 
 @Dao
 interface DownloadDao {
+    @Query("SELECT url FROM excluded_images WHERE postKey = :postKey ORDER BY url")
+    fun observeExcludedImages(postKey: String): Flow<List<String>>
+
+    @Query("SELECT * FROM excluded_images")
+    suspend fun allExcludedImages(): List<ExcludedImageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun excludeImages(images: List<ExcludedImageEntity>)
+
+    @Query("DELETE FROM excluded_images WHERE postKey = :postKey AND url = :url")
+    suspend fun restoreImage(postKey: String, url: String)
+
     @androidx.room.Transaction
     suspend fun saveArchive(task: DownloadTaskEntity, items: List<DownloadItemEntity>) {
         upsertTask(task)
@@ -111,6 +123,12 @@ interface DownloadDao {
             else -> "PARTIAL_FAILED"
         }
         updateProgress(key, count, status, System.currentTimeMillis(), reason?.takeUnless { status == "COMPLETED" })
+    }
+
+    @androidx.room.Transaction
+    suspend fun deleteArchiveRows(postKey: String) {
+        deleteItemsForTask(postKey)
+        deleteTask(postKey)
     }
 
     @Query("DELETE FROM download_items WHERE postKey = :postKey")

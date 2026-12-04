@@ -150,11 +150,13 @@ class PostDownloadManager(
         val task = dao.getTask(postKey)
         if (task != null) {
             runCatching { SiteId.valueOf(task.siteId) }.getOrNull()?.let { siteId ->
-                vaultStorage.deletePost(siteId, task.postId)
+                val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    vaultStorage.deletePost(siteId, task.postId)
+                }
+                if (!removed) throw java.io.IOException("無法刪除所有封存檔案，請重試")
             }
         }
-        dao.deleteItemsForTask(postKey)
-        dao.deleteTask(postKey)
+        dao.deleteArchiveRows(postKey)
     }
 
     private suspend fun scheduleWorker(postKey: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {

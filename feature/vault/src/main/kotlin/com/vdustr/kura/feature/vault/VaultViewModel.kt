@@ -11,8 +11,10 @@ import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.core.model.isGalleryMedia
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,24 +31,22 @@ class VaultViewModel(
     private val exporting = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
     val exports: StateFlow<Map<String, Pair<Int, Int>>> = exporting
 
-    fun export(
-        task: DownloadTaskEntity,
-        notify: (String) -> Unit,
-        action: suspend (List<File>, (Int, Int) -> Unit) -> String,
-    ) {
-        if (task.postKey in exporting.value) return
-        exporting.update { it + (task.postKey to (0 to task.completedCount)) }
+    fun export(postKey: String, notify: (String) -> Unit, action: suspend (List<File>, (Int, Int) -> Unit) -> String) {
+        if (postKey in exporting.value) return
+        exporting.update { it + (postKey to (0 to 0)) }
         viewModelScope.launch {
             try {
+                val task = requireNotNull(downloadDao.getTask(postKey)) { "這篇封存已刪除" }
                 val files = getLocalFiles(task)
-                require(files.isNotEmpty()) { "找不到封存檔案" }
-                notify(action(files) { done, total -> exporting.update { it + (task.postKey to (done to total)) } })
+                require(files.isNotEmpty()) { "沒有可匯出的圖片" }
+                exporting.update { it + (postKey to (0 to files.size)) }
+                notify(action(files) { done, total -> exporting.update { it + (postKey to (done to total)) } })
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 notify("匯出中斷：${failure.localizedMessage}")
             } finally {
-                exporting.update { it - task.postKey }
+                exporting.update { it - postKey }
             }
         }
     }
@@ -68,9 +68,17 @@ class VaultViewModel(
         viewModelScope.launch { downloadManager.retryAllFailed() }
     }
 
-    fun deleteTask(postKey: String) {
+    fun deleteTask(postKey: String, notify: (String) -> Unit, onDeleted: () -> Unit) {
         viewModelScope.launch {
-            downloadManager.deleteArchivedPost(postKey)
+            try {
+                downloadManager.deleteArchivedPost(postKey)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                notify("刪除封存失敗：${failure.localizedMessage}")
+                return@launch
+            }
+            onDeleted()
         }
     }
 
@@ -78,9 +86,10 @@ class VaultViewModel(
         val siteId = runCatching { SiteId.valueOf(task.siteId) }.getOrNull() ?: return null
         val mediaItems = withContext(Dispatchers.IO) {
             val local = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
-            downloadDao.getItemsForTask(task.postKey).map { item ->
+            downloadDao.getItemsForTask(task.postKey).filter { isGalleryMedia(siteId, it.url) }.map { item ->
                 MediaItem(
                     id = item.mediaId,
+                    originalUrl = item.url,
                     url = item.localFileName?.let(local::get)?.toURI()?.toASCIIString() ?: item.url,
                     refererPolicy = com.vdustr.kura.core.model.RefererPolicy.valueOf(item.refererPolicy),
                     fetchViaBrowser = item.fetchViaBrowser == true,
@@ -110,7 +119,10 @@ class VaultViewModel(
     private suspend fun archivedFiles(task: DownloadTaskEntity, siteId: SiteId): List<Pair<String, File>> =
         withContext(Dispatchers.IO) {
             val filesByName = vaultStorage.listLocalMediaFiles(siteId, task.postId).associateBy { it.name }
-            downloadDao.getItemsForTask(task.postKey).mapNotNull { item ->
+            val excluded = downloadDao.observeExcludedImages(task.postKey).first().toSet()
+            downloadDao.getItemsForTask(task.postKey).filter {
+                it.url !in excluded && isGalleryMedia(siteId, it.url)
+            }.mapNotNull { item ->
                 item.localFileName?.let(filesByName::get)?.let { item.mediaId to it }
             }
         }

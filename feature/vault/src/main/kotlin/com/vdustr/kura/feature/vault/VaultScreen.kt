@@ -1,9 +1,5 @@
 package com.vdustr.kura.feature.vault
 
-import android.os.Build
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,12 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.vdustr.kura.core.database.DownloadStatus
 import com.vdustr.kura.core.database.DownloadTaskEntity
-import com.vdustr.kura.core.download.VaultExporter
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
@@ -67,6 +61,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun VaultScreen(
     viewModel: VaultViewModel,
+    fileActions: ArchiveFileActions,
     visit: Int,
     lastCompleted: Boolean,
     saveCompleted: (Boolean) -> Unit,
@@ -76,48 +71,18 @@ fun VaultScreen(
     modifier: Modifier = Modifier,
 ) {
     val tasks = viewModel.tasks.collectAsState(initial = null).value ?: return
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun openArchive(task: DownloadTaskEntity) {
         scope.launch { viewModel.loadOfflineDetail(task)?.let(onOpenOfflinePost) }
     }
 
     val exports by viewModel.exports.collectAsState()
-    var pendingKey by rememberSaveable { mutableStateOf<String?>(null) }
     var completed by key(visit) {
         rememberSaveable { mutableStateOf(initialCompletedTab(tasks, lastCompleted)) }
     }
     LaunchedEffect(completed) { saveCompleted(completed) }
     var source by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val notify: (String) -> Unit = { Toast.makeText(context.applicationContext, it, Toast.LENGTH_SHORT).show() }
-    val zip =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument("application/vnd.comicbook+zip"),
-        ) { uri ->
-            val key = pendingKey
-            pendingKey = null
-            tasks.find { it.postKey == key }?.let { task ->
-                if (uri != null) {
-                    viewModel.export(task, notify) { files, progress ->
-                        VaultExporter.exportToZip(context.contentResolver, uri, files, progress)
-                        "已匯出封存檔"
-                    }
-                }
-            }
-        }
-    val directory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        val key = pendingKey
-        pendingKey = null
-        tasks.find { it.postKey == key }?.let { task ->
-            if (tree != null) {
-                viewModel.export(task, notify) { files, progress ->
-                    val count = VaultExporter.exportToDirectory(context.contentResolver, tree, files, progress)
-                    "已匯出 $count 個檔案至所選資料夾"
-                }
-            }
-        }
-    }
     var failureKey by rememberSaveable { mutableStateOf<String?>(null) }
     tasks.firstOrNull { it.postKey == failureKey && it.status.endsWith("FAILED") }?.let { task ->
         val reason by produceState<String?>(null, task) { value = viewModel.failureReason(task) }
@@ -283,35 +248,15 @@ fun VaultScreen(
                                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                             }
                             ArchiveMenu(
-                                enabled = progress == null && pendingKey == null,
-                                hasFiles = hasLocal,
+                                enabled = progress == null && !fileActions.pickerOpen,
+                                task = task,
+                                fileActions = fileActions,
                                 retryLabel = when {
                                     task.status == DownloadStatus.PAUSED.name -> "繼續封存"
                                     task.status.endsWith("FAILED") -> "重試"
                                     else -> null
                                 },
-                                onAlbum = {
-                                    if (Build.VERSION.SDK_INT < 29) {
-                                        pendingKey = task.postKey
-                                        directory.launch(null)
-                                    } else {
-                                        viewModel.export(task, notify) { files, update ->
-                                            val count = VaultExporter.exportToMediaStore(
-                                                context.contentResolver,
-                                                files,
-                                                task.postId,
-                                                update,
-                                            )
-                                            "相簿已儲存 $count 個檔案"
-                                        }
-                                    }
-                                },
-                                onZip = {
-                                    pendingKey = task.postKey
-                                    zip.launch("${task.postId}.cbz")
-                                },
                                 onRetry = { viewModel.retryFailed(task.postKey) },
-                                onDelete = { viewModel.deleteTask(task.postKey) },
                             )
                         }
                     }
@@ -362,28 +307,22 @@ private fun ArchiveFilters(
 @Composable
 private fun ArchiveMenu(
     enabled: Boolean,
-    hasFiles: Boolean,
+    task: DownloadTaskEntity,
+    fileActions: ArchiveFileActions,
     retryLabel: String?,
-    onAlbum: () -> Unit,
-    onZip: () -> Unit,
     onRetry: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    fun select(action: () -> Unit) {
-        expanded = false
-        action()
-    }
     Box {
         IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.MoreVert, "封存操作") }
         DropdownMenu(expanded, { expanded = false }) {
-            if (hasFiles) {
-                val label = if (Build.VERSION.SDK_INT >= 29) "匯出至相簿" else "選擇資料夾"
-                DropdownMenuItem(text = { Text(label) }, onClick = { select(onAlbum) })
-                DropdownMenuItem(text = { Text("匯出 CBZ") }, onClick = { select(onZip) })
+            if (retryLabel != null) {
+                DropdownMenuItem(text = { Text(retryLabel) }, onClick = {
+                    expanded = false
+                    onRetry()
+                })
             }
-            if (retryLabel != null) DropdownMenuItem(text = { Text(retryLabel) }, onClick = { select(onRetry) })
-            DropdownMenuItem(text = { Text("刪除封存") }, onClick = { select(onDelete) })
+            ArchiveFileMenuItems(task, fileActions, enabled) { expanded = false }
         }
     }
 }

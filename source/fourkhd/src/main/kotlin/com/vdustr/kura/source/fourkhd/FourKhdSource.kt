@@ -20,6 +20,7 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.io.IOException
+import java.util.UUID
 
 class FourKhdSource(
     private val okHttpClient: OkHttpClient,
@@ -93,7 +94,9 @@ class FourKhdSource(
             allImageUrls.forEachIndexed { idx, raw ->
                 val resolved = mediaResolver.resolve(raw, idx) ?: return@forEachIndexed
                 if (seenResolved.add(resolved.url)) {
-                    mediaItems.add(resolved.copy(id = "${summary.id}-${mediaItems.size}"))
+                    mediaItems.add(
+                        resolved.copy(id = UUID.nameUUIDFromBytes(resolved.url.toByteArray()).toString()),
+                    )
                 }
             }
 
@@ -162,11 +165,8 @@ class FourKhdSource(
     }
 
     internal fun extractDetailImages(doc: Document): List<String> {
-        val imgs =
-            doc.select("div.entry-content img, figure img, p img").ifEmpty {
-                doc.select("img")
-            }
-        return imgs
+        val content = doc.selectFirst(".entry-content, .wp-block-post-content") ?: doc.selectFirst("article") ?: doc
+        return content.select("img")
             .mapNotNull { img ->
                 val raw = img.attr("data-src").ifBlank { img.attr("src") }.trim()
                 val lower = raw.lowercase()

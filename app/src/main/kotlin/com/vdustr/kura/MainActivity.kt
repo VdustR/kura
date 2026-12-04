@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,6 +27,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vdustr.kura.core.database.ExcludedImageEntity
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
@@ -35,8 +37,10 @@ import com.vdustr.kura.feature.feed.FeedScreen
 import com.vdustr.kura.feature.feed.FeedViewModel
 import com.vdustr.kura.feature.reader.ReaderScreen
 import com.vdustr.kura.feature.reader.ReaderViewModel
+import com.vdustr.kura.feature.vault.ArchiveFileMenuItems
 import com.vdustr.kura.feature.vault.VaultScreen
 import com.vdustr.kura.feature.vault.VaultViewModel
+import com.vdustr.kura.feature.vault.rememberArchiveFileActions
 import kotlinx.coroutines.launch
 
 private val KuraDarkColorScheme = darkColorScheme(
@@ -260,6 +264,25 @@ class MainActivity : ComponentActivity() {
                     app.database.downloadDao().observeAllTasks()
                 }.collectAsState(initial = emptyList())
                 val tasks = remember(archives) { archives.associateBy { it.postKey } }
+                val vaultViewModel: VaultViewModel = viewModel(
+                    factory = VaultViewModel.factory(
+                        downloadDao = app.database.downloadDao(),
+                        downloadManager = app.postDownloadManager,
+                        vaultStorage = app.vaultStorage,
+                    ),
+                )
+                val fileActions = rememberArchiveFileActions(
+                    vaultViewModel,
+                    archives,
+                ) { deleted ->
+                    val reader = currentScreen as? AppScreen.Reader
+                    if (reader?.returnToVault == true &&
+                        "${reader.summary.siteId.name}:${reader.summary.id}" == deleted
+                    ) {
+                        activeReaderVm = null
+                        currentScreen = AppScreen.Vault
+                    }
+                }
                 val archiveAction: @Composable (PostSummary, PostDetail?) -> Unit = { post, detail ->
                     val key = "${post.siteId.name}:${post.id}"
                     ArchiveButton(tasks[key], onPause = { scope.launch { app.postDownloadManager.pause(key) } }) {
@@ -313,16 +336,10 @@ class MainActivity : ComponentActivity() {
                         BackHandler {
                             currentScreen = AppScreen.Feed
                         }
-                        val vaultViewModel: VaultViewModel = viewModel(
-                            factory = VaultViewModel.factory(
-                                downloadDao = app.database.downloadDao(),
-                                downloadManager = app.postDownloadManager,
-                                vaultStorage = app.vaultStorage,
-                            ),
-                        )
                         vaultState.SaveableStateProvider("vault") {
                             VaultScreen(
                                 viewModel = vaultViewModel,
+                                fileActions = fileActions,
                                 visit = vaultVisit,
                                 lastCompleted = app.prefs.getBoolean("vault_completed_tab", false),
                                 saveCompleted = { app.prefs.edit().putBoolean("vault_completed_tab", it).apply() },
@@ -381,9 +398,30 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val saveImage = rememberSaveOriginal(app, screen.summary)
+                        val postKey = "${screen.summary.siteId.name}:${screen.summary.id}"
+                        val excluded by remember(postKey) { app.database.downloadDao().observeExcludedImages(postKey) }
+                            .collectAsState(initial = null)
+                        val exporting by vaultViewModel.exports.collectAsState()
                         ReaderScreen(
                             archiveAction = { detail -> archiveAction(screen.summary, detail) },
                             onSaveImage = saveImage,
+                            excludedUrls = excluded,
+                            onExclude = { url ->
+                                scope.launch {
+                                    app.database.downloadDao().excludeImages(
+                                        listOf(ExcludedImageEntity(postKey, url)),
+                                    )
+                                }
+                            },
+                            onRestore = { url ->
+                                scope.launch { app.database.downloadDao().restoreImage(postKey, url) }
+                            },
+                            archiveMenu = { close ->
+                                if (download != null) {
+                                    androidx.compose.material3.HorizontalDivider()
+                                    ArchiveFileMenuItems(download, fileActions, postKey !in exporting, close)
+                                }
+                            },
                             archiveProgress = download?.let { it.completedCount to it.totalCount },
                             archiveActive = download?.status in setOf("QUEUED", "DOWNLOADING"),
                             archiveStatus = when (download?.status) {

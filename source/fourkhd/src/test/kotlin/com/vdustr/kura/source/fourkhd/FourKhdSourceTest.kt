@@ -85,7 +85,8 @@ class FourKhdSourceTest {
                     <p><img src="https://i0.wp.com/pic.4khd.com/1.jpg" /></p>
                     <p><img src="https://i0.wp.com/pic.4khd.com/2.jpg" /></p>
                   </div>
-                  <a href="$postUrl/2">2</a>
+                  <figure><img src="https://i0.wp.com/pic.4khd.com/recommendation.jpg" /></figure>
+                    <a href="$postUrl/2">2</a>
                 </body></html>
                 """.trimIndent(),
             ),

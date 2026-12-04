@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vdustr.kura.core.database.BookmarkEntity
 import com.vdustr.kura.core.database.DownloadItemEntity
 import com.vdustr.kura.core.database.DownloadTaskEntity
+import com.vdustr.kura.core.database.ExcludedImageEntity
 import com.vdustr.kura.core.database.KuraDatabase
 import com.vdustr.kura.core.database.ReadHistoryEntity
 import com.vdustr.kura.core.model.SiteId
@@ -40,6 +41,9 @@ class LibraryBackupTest {
         app.database.bookmarkDao().upsert(bookmark)
         app.database.readHistoryDao().upsert(history)
         app.database.downloadDao().saveArchive(task, listOf(item))
+        app.database.downloadDao().excludeImages(
+            listOf(ExcludedImageEntity(post, item.url)),
+        )
         val paused = task.copy(postKey = "PTT_BEAUTY:paused", postId = "paused", status = "PAUSED", completedCount = 0)
         app.database.downloadDao().upsertTask(paused)
         val bytes = ByteArrayOutputStream().apply { LibraryBackup.export(app, this) }.toByteArray()
@@ -80,6 +84,7 @@ class LibraryBackupTest {
             assertEquals(task, db.downloadDao().getTask(post))
             assertEquals(paused, db.downloadDao().getTask(paused.postKey))
             assertEquals(listOf(item), db.downloadDao().getItemsForTask(post))
+            assertEquals(listOf(item.url), db.downloadDao().observeExcludedImages(post).first())
             assertTrue(bookmark in db.bookmarkDao().observeAll().first())
             assertTrue(history in db.readHistoryDao().observeRecent().first())
             assertArrayEquals(image, app.vaultDir(restoredId).resolve("PTT_BEAUTY/backup-test/one.jpg").readBytes())

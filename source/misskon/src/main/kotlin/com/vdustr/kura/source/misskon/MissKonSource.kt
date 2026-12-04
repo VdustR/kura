@@ -7,6 +7,7 @@ import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostDetail
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.core.model.isGalleryMedia
 import com.vdustr.kura.source.api.PostPage
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceResult
@@ -20,6 +21,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.io.IOException
+import java.util.UUID
 
 class MissKonSource(
     private val okHttpClient: OkHttpClient,
@@ -91,7 +93,9 @@ class MissKonSource(
             allImageUrls.forEachIndexed { idx, raw ->
                 val resolved = mediaResolver.resolve(raw, idx) ?: return@forEachIndexed
                 if (seenResolved.add(resolved.url)) {
-                    mediaItems.add(resolved.copy(id = "${summary.id}-${mediaItems.size}"))
+                    mediaItems.add(
+                        resolved.copy(id = UUID.nameUUIDFromBytes(resolved.url.toByteArray()).toString()),
+                    )
                 }
             }
 
@@ -165,7 +169,8 @@ class MissKonSource(
             .mapNotNull(::resolveImgUrl)
             .filter { url ->
                 val lower = url.lowercase()
-                BLOCKED_HINTS.none { hint -> lower.contains(hint) }
+                isGalleryMedia(siteId, url) &&
+                    BLOCKED_HINTS.none { hint -> lower.contains(hint) }
             }.distinct()
     }
 

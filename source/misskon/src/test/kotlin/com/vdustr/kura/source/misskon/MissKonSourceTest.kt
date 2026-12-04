@@ -80,6 +80,7 @@ class MissKonSourceTest {
                   <div class="entry">
                     <img src="data:image/svg+xml,placeholder" data-src="https://kul.misskon.com/uploads/1.webp" />
                     <img src="data:image/svg+xml,placeholder" data-src="https://kul.misskon.com/uploads/2.webp" />
+                    <img src="https://misskon.com/media/2024/06/dlp1.gif" />
                     <div class="page-link">
                       <a class="post-page-numbers" href="$postUrl/2/">2</a>
                     </div>

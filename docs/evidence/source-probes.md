@@ -247,3 +247,23 @@ headers of the user's block. Android WebView tests use a local server to
 exercise error documents and distinguish them from ordinary verification and
 article content.
 [Cloudflare error 1015](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/)
+
+### Reader image reports (December 2026)
+
+Using the repository probe's plain GET on the supplied
+[MissKon album](https://misskon.com/123150-son-ye-eun-yeeun-hacker-b-94-photos/)
+and its two numbered pages returned HTTP 200. Pages 2 and 3 both place the
+same `https://misskon.com/media/2024/06/dlp1.gif` immediately after the
+page-number links inside the entry. The gallery photos use different URLs.
+Filter this navigation asset by host and path.
+
+The supplied [4KHD article](https://www.4khd.com/content/04/yeonyu-azur-lane-cosplay.html)
+returned HTTP 200. Its first page contained 20 article images and nine
+recommendation thumbnails outside the entry, with seven further page links.
+The first and tenth article image URLs returned JPEG to a generic GET and WebP
+with an image Accept header and the site origin as Referer. The twentieth also
+produced an HTTP 429 response with a short text body despite an image content
+type on the generic request. A successful document response does not establish
+that every image loaded. Keep article extraction within the entry and surface
+upstream failures on the affected image. A separate GET for the first image
+with the supported image Accept types alone returned HTTP 200 and WebP bytes.

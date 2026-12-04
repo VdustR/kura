@@ -26,6 +26,14 @@ opens the displayed archive in the offline reader. Reroll picks a different
 matching archive when one is available. Closing the preview or returning from
 the reader takes you back to the same list.
 
+The article menu can export an archive to an album or CBZ, or delete it after
+confirmation. In the fullscreen viewer, the image menu copies the current
+image’s original web URL, saves the original, or excludes the image from this
+article. Exclusions apply to online and offline reading and subsequent article
+exports. Restore individual images from the article menu. Excluding an image
+preserves its downloaded file. A full library backup includes both the original
+files and the exclusions so they remain reversible after restore.
+
 Swipe horizontally across the feed to select an adjacent visible source. Vertical
 scrolling stays with the current feed. The settings gear groups source visibility
 and ordering, the PTT score threshold, network and cache preferences, and backup.
