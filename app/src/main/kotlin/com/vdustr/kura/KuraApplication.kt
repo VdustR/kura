@@ -31,6 +31,7 @@ import com.vdustr.kura.core.prefetch.CoilMediaPrefetchTarget
 import com.vdustr.kura.core.prefetch.NetworkPrefetchMode
 import com.vdustr.kura.core.prefetch.SmartPrefetcher
 import com.vdustr.kura.feature.feed.resolveOrderedSites
+import com.vdustr.kura.source.api.RequestPriority
 import com.vdustr.kura.source.api.RetryAfterCooldown
 import com.vdustr.kura.source.api.SiteSource
 import com.vdustr.kura.source.api.SourceRegistry
@@ -223,9 +224,7 @@ class KuraApplication :
             .components {
                 add(
                     Interceptor { chain ->
-                        val data = chain.request.data
-                        val source = (data as? BrowserImageRequest)?.refererUrl
-                            ?: chain.request.httpHeaders[RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN]
+                        val source = chain.request.transferOrigin()
                         val result = if (source == null) chain.proceed() else transfers.run(source) { chain.proceed() }
                         val url = chain.request.diskCacheKey
                         if (url != null && result is coil3.request.SuccessResult) {
@@ -353,8 +352,10 @@ class KuraApplication :
         if (local != null) {
             withContext(Dispatchers.IO) { local.inputStream().use { it.copyTo(out) } }
         } else {
-            withOriginal(summary.url, item.url, item.refererPolicy.name, item.fetchViaBrowser) { stream, _ ->
-                stream.copyTo(out)
+            withContext(RequestPriority.Background) {
+                withOriginal(summary.url, item.url, item.refererPolicy.name, item.fetchViaBrowser) { stream, _ ->
+                    stream.copyTo(out)
+                }
             }
         }
     }
@@ -424,6 +425,16 @@ class KuraApplication :
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader
+}
+
+private fun ImageRequest.transferOrigin(): String? {
+    val origin = httpHeaders[RefererPolicyInterceptor.HEADER_SOURCE_ORIGIN]
+    val model = data
+    if (model is BrowserImageRequest) return model.refererUrl ?: origin ?: model.url
+    if (model is File) return null
+    val url = model.toString()
+    if (url.startsWith("file:") || url.startsWith("content:")) return null
+    return origin ?: url.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 }
 
 internal fun resolveHiddenSites(

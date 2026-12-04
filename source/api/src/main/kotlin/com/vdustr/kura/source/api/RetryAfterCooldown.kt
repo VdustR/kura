@@ -1,6 +1,5 @@
 package com.vdustr.kura.source.api
 
-import kotlinx.coroutines.sync.Mutex
 import okhttp3.Headers
 
 open class RetryAfterCooldown(
@@ -9,7 +8,7 @@ open class RetryAfterCooldown(
     private val saveDeadline: (Long) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    val requestMutex = Mutex()
+    val requests = BrowseFirstQueue()
     private var deadline = initialDeadline
 
     @Synchronized

@@ -14,8 +14,10 @@ import com.vdustr.kura.core.database.DownloadStatus
 import com.vdustr.kura.core.database.DownloadTaskEntity
 import com.vdustr.kura.core.database.KuraDatabase
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.RequestPriority
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 
 interface DownloadDependenciesProvider {
@@ -27,11 +29,11 @@ interface DownloadDependenciesProvider {
 }
 
 class PostDownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(RequestPriority.Background) {
         val provider = applicationContext as DownloadDependenciesProvider
         val dao = provider.database.downloadDao()
-        val task = inputData.getString(KEY_POST_KEY)?.let { dao.getTask(it) } ?: return Result.success()
-        return albumLanes.run(task.sourceUrl) {
+        val task = inputData.getString(KEY_POST_KEY)?.let { dao.getTask(it) } ?: return@withContext Result.success()
+        albumLanes.run(task.sourceUrl) {
             try {
                 val current = dao.getTask(task.postKey) ?: return@run Result.success()
                 if (current.status !in setOf("QUEUED", "DOWNLOADING")) return@run Result.success()

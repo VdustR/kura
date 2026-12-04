@@ -10,7 +10,7 @@ The reader, download library, and background worker use the same Room task. A co
 | Find an article | Without a query, new starts appear first and progress never moves a card. Source filtering composes with a normalized, ordered-character title search. Tighter matches rank first, with title and key breaking ties. |
 | Export an album | The first tap closes the menu and immediately disables repeat actions for that article. Show files processed and report completion or failure. Another album export skips matching published files already present in the destination. |
 | Leave the app | Press Home during a multi-image download. With notification permission granted, the notification shows the article and saved/total count. Reopening shows the same task. Denying permission leaves in-app progress available. |
-| Read during an archive | Reader, cover, prefetch, and archive requests use a per-source queue. Different sites can progress independently. Each image releases its slot before the next one. The worker consumes cached originals without decoding and retains a separate durable vault copy. |
+| Read during an archive | Reader, cover, prefetch, and archive requests use a per-source queue. Different sites can progress independently. An active image keeps its slot until it finishes. The next slot goes to the oldest waiting browse request, then to queued archives or speculative prefetches in their arrival order. A shared pending request gains browsing priority while a reader needs it. Site cooldowns still apply. The worker consumes cached originals without decoding and retains a separate durable vault copy. |
 | Upgrade | Open a pre-upgrade archive, retry a failed item, and check the original start order. Existing files and task rows remain usable. |
 
 WorkManager already owns persistent archive work. Its foreground worker can keep a user-started transfer running after the activity leaves the screen and publish progress using the dataSync service type. A foreground worker still depends on OS scheduling, battery policy, and Android 16 job quota. A force-stop requires the user to reopen the app. A transfer that needs website verification also needs user interaction. Switching schedulers would add a second persistence and recovery path for older devices. [Android long-running workers](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running)
@@ -21,7 +21,7 @@ Opening the vault from the feed selects Downloaded when it is the only
 nonempty tab. Otherwise it opens the last displayed tab, including after an
 app restart. The selection stays put while tasks update and when returning
 from the reader. In Downloaded, the random draw shows a matching archive's
-title, saved image count and source. Reroll picks a different matching archive
+first locally archived image, title, saved image count and source. Reroll picks a different matching archive
 when one is available. Dismissing the preview returns to the same list.
 
 Swipe horizontally across the feed to select an adjacent visible source. Vertical

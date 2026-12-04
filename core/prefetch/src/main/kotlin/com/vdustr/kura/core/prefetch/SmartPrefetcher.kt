@@ -3,6 +3,7 @@ package com.vdustr.kura.core.prefetch
 import com.vdustr.kura.core.model.MediaItem
 import com.vdustr.kura.core.model.PostSummary
 import com.vdustr.kura.core.model.SiteId
+import com.vdustr.kura.source.api.RequestPriority
 import com.vdustr.kura.source.api.SiteSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -62,7 +63,7 @@ class SmartPrefetcher(
             val key = readerKey(postId, item.id)
             synchronized(lock) {
                 if (readerJobs.containsKey(key)) return@synchronized
-                val job = scope.launch {
+                val job = scope.launch(RequestPriority.Background) {
                     try {
                         semaphore.withPermit {
                             if (policyChecker.shouldPrefetch(config.mode)) mediaTarget.prefetch(item, sourceOrigin)
@@ -105,7 +106,7 @@ class SmartPrefetcher(
         for (post in windowPosts) {
             synchronized(lock) {
                 if (feedJobs.containsKey(post.id)) return@synchronized
-                val job = scope.launch {
+                val job = scope.launch(RequestPriority.Background) {
                     try {
                         semaphore.withPermit {
                             if (policyChecker.shouldPrefetch(config.mode)) siteSource.fetchPostDetail(post)
