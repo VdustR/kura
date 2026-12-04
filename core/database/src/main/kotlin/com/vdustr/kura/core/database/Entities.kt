@@ -74,3 +74,7 @@ data class DownloadItemEntity(
     val status: String,
     val errorMessage: String? = null,
 )
+
+@kotlinx.serialization.Serializable
+@Entity(tableName = "excluded_images", primaryKeys = ["postKey", "url"])
+data class ExcludedImageEntity(val postKey: String, val url: String)

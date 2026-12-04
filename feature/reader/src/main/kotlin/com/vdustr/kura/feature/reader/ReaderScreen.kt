@@ -52,21 +52,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -138,6 +131,10 @@ fun ReaderScreen(
     archiveActive: Boolean = false,
     archiveStatus: String = "",
     archiveAction: @Composable (PostDetail?) -> Unit,
+    excludedUrls: List<String>?,
+    onExclude: (String) -> Unit,
+    onRestore: (String) -> Unit,
+    archiveMenu: @Composable (close: () -> Unit) -> Unit,
     onSaveImage: ((MediaItem) -> Unit)? = null,
     isReverseHorizontal: Boolean = false,
     onToggleReverseHorizontal: (() -> Unit)? = null,
@@ -146,7 +143,19 @@ fun ReaderScreen(
     val context = LocalContext.current
     val waterfallListState = rememberLazyListState()
     val gridState = rememberLazyGridState()
-    val mediaItems = uiState.detail?.mediaItems.orEmpty()
+    val allItems = uiState.detail?.mediaItems.orEmpty()
+    val mediaItems = remember(allItems, excludedUrls) {
+        if (excludedUrls == null) {
+            emptyList()
+        } else {
+            val excluded = excludedUrls.toHashSet()
+            allItems.filterNot { it.sourceUrl in excluded }
+        }
+    }
+    var manageExcluded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (manageExcluded) {
+        ExcludedImagesDialog(allItems, excludedUrls.orEmpty(), onRestore) { manageExcluded = false }
+    }
 
     LaunchedEffect(prefetchAllowed, uiState.lastFocusedIndex, mediaItems.size) {
         if (prefetchAllowed && !isOfflineVault && mediaItems.isNotEmpty()) {
@@ -220,7 +229,6 @@ fun ReaderScreen(
                                 }
                             },
                             actions = {
-                                IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "閱讀設定") }
                                 if (!isOfflineVault) archiveAction(uiState.detail)
                                 IconButton(onClick = { viewModel.toggleGalleryMode() }) {
                                     Icon(
@@ -236,29 +244,20 @@ fun ReaderScreen(
                                         },
                                     )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        copyUrlToClipboard(context, uiState.summary.url)
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "複製原始網址",
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
+                                ReaderOptions("文章選單") { close ->
+                                    if (!excludedUrls.isNullOrEmpty()) {
+                                        ReaderOption("管理已排除圖片（${excludedUrls.size}）", close) { manageExcluded = true }
+                                    }
+                                    ReaderOption("複製文章網址", close) { copyUrlToClipboard(context, uiState.summary.url) }
+                                    ReaderOption("在內建瀏覽器開啟", close) {
                                         onOpenInWebView(
                                             uiState.summary.url,
                                             uiState.summary.siteId.displayName,
                                             "瀏覽原文章頁面",
                                         )
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.OpenInBrowser,
-                                        contentDescription = "在內建瀏覽器開啟",
-                                    )
+                                    }
+                                    ReaderOption("閱讀設定", close, onOpenSettings)
+                                    archiveMenu(close)
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
@@ -312,7 +311,7 @@ fun ReaderScreen(
                         .padding(innerPadding),
                 ) {
                     when {
-                        uiState.isLoading && uiState.detail == null -> {
+                        excludedUrls == null || (uiState.isLoading && uiState.detail == null) -> {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
@@ -339,7 +338,9 @@ fun ReaderScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = if (isOfflineVault) {
+                                    text = if (allItems.isNotEmpty() && !excludedUrls.isNullOrEmpty()) {
+                                        "這篇文章的圖片已全部排除，可從文章選單還原。"
+                                    } else if (isOfflineVault) {
                                         "這篇文章尚無可離線閱讀的圖片"
                                     } else {
                                         uiState.detail?.bodyText?.takeIf { it.isNotBlank() } ?: "此文章未包含可解析的圖片"
@@ -409,7 +410,11 @@ fun ReaderScreen(
                 animatedVisibilityScope = viewerVisibilityScope,
                 onPageChanged = { viewModel.onViewerPageChanged(it) },
                 onRetryItem = { viewModel.retryMediaItem(it) },
-                onCopyUrl = { copyUrlToClipboard(context, uiState.summary.url) },
+                onCopyImageUrl = { copyUrlToClipboard(context, it.sourceUrl) },
+                onExclude = { item ->
+                    viewModel.dismissViewer()
+                    onExclude(item.sourceUrl)
+                },
                 onOpenInWebView = {
                     onOpenInWebView(
                         uiState.summary.url,
@@ -483,6 +488,7 @@ private fun WaterfallGallery(
                             error = {
                                 MediaErrorCard(
                                     item = item,
+                                    reason = imageFailureLabel(it.result.throwable),
                                     onRetry = { onRetryItem(item.id) },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -575,7 +581,7 @@ private fun GridGallery(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "重試",
+                                        text = imageFailureLabel(it.result.throwable) + " · 重試",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -624,7 +630,8 @@ private fun FullscreenMediaViewer(
     onPageChanged: (Int) -> Unit,
     onRetryItem: (String) -> Unit,
     onSaveImage: ((MediaItem) -> Unit)?,
-    onCopyUrl: () -> Unit,
+    onCopyImageUrl: (MediaItem) -> Unit,
+    onExclude: (MediaItem) -> Unit,
     onOpenInWebView: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -756,52 +763,21 @@ private fun FullscreenMediaViewer(
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
-                if (onToggleReverseHorizontal != null) {
-                    FilterChip(
-                        selected = isReverseHorizontal,
-                        onClick = onToggleReverseHorizontal,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "切換左右翻頁方向",
-                                modifier = Modifier.size(16.dp),
+                if (currentItem != null) {
+                    ReaderOptions("圖片選單", tint = Color.White) { close ->
+                        ReaderOption("複製圖片原始網址", close) { onCopyImageUrl(currentItem) }
+                        if (onSaveImage != null) ReaderOption("另存這張圖片", close) { onSaveImage(currentItem) }
+                        ReaderOption("排除這張圖片", close) { onExclude(currentItem) }
+                        androidx.compose.material3.HorizontalDivider()
+                        if (onToggleReverseHorizontal != null) {
+                            ReaderOption(
+                                if (isReverseHorizontal) "切換為從左向右翻頁" else "切換為從右向左翻頁",
+                                close,
+                                onToggleReverseHorizontal,
                             )
-                        },
-                        label = {
-                            Text(
-                                text = if (isReverseHorizontal) "右→左" else "左→右",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color.White.copy(alpha = 0.12f),
-                            labelColor = Color.White,
-                            iconColor = Color.White,
-                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                        ),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-                if (currentItem != null && onSaveImage != null) {
-                    IconButton(onClick = { onSaveImage(currentItem) }) {
-                        Icon(Icons.Default.Download, "另存這張圖片", tint = Color.White)
+                        }
+                        ReaderOption("在內建瀏覽器開啟文章", close, onOpenInWebView)
                     }
-                }
-                IconButton(onClick = onCopyUrl) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "複製原始網址",
-                        tint = Color.White,
-                    )
-                }
-                IconButton(onClick = onOpenInWebView) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInBrowser,
-                        contentDescription = "在內建瀏覽器開啟",
-                        tint = Color.White,
-                    )
                 }
             }
         }
@@ -892,8 +868,8 @@ private fun FullscreenMediaViewer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val host = remember(currentItem.url) {
-                            Uri.parse(currentItem.url).host ?: currentItem.url
+                        val host = remember(currentItem.sourceUrl) {
+                            Uri.parse(currentItem.sourceUrl).host ?: currentItem.sourceUrl
                         }
                         Text(
                             text = host,
@@ -924,9 +900,16 @@ private fun copyUrlToClipboard(context: Context, url: String) {
     Toast.makeText(context, "已複製原始網址", Toast.LENGTH_SHORT).show()
 }
 
+private fun imageFailureLabel(error: Throwable): String =
+    when (val code = (error as? coil3.network.HttpException)?.response?.code) {
+        429 -> "圖片來源暫時限流（HTTP 429）"
+        null -> "圖片載入失敗"
+        else -> "圖片載入失敗（HTTP $code）"
+    }
+
 @Composable
-private fun MediaErrorCard(item: MediaItem, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    val host = remember(item.url) { Uri.parse(item.url).host ?: "unknown host" }
+private fun MediaErrorCard(item: MediaItem, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val host = remember(item.sourceUrl) { Uri.parse(item.sourceUrl).host ?: "unknown host" }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, HairlineDivider),
@@ -941,7 +924,7 @@ private fun MediaErrorCard(item: MediaItem, onRetry: () -> Unit, modifier: Modif
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "圖片載入失敗",
+                    text = reason,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

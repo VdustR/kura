@@ -5,6 +5,7 @@ import com.vdustr.kura.core.database.BookmarkEntity
 import com.vdustr.kura.core.database.DownloadItemEntity
 import com.vdustr.kura.core.database.DownloadStatus
 import com.vdustr.kura.core.database.DownloadTaskEntity
+import com.vdustr.kura.core.database.ExcludedImageEntity
 import com.vdustr.kura.core.database.KuraDatabase
 import com.vdustr.kura.core.database.ReadHistoryEntity
 import com.vdustr.kura.core.model.SiteId
@@ -45,6 +46,7 @@ internal data class LibraryManifest(
     val files: Map<String, String>,
     val pausedTasks: Set<String> = emptySet(),
     val pendingDetails: Set<String> = emptySet(),
+    val excludedImages: List<ExcludedImageEntity> = emptyList(),
 )
 
 internal object LibraryBackup {
@@ -84,6 +86,7 @@ internal object LibraryBackup {
                 hashes,
                 tasks.filter { it.status == "PAUSED" }.map { it.postKey }.toSet(),
                 tasks.filter { it.status == "QUEUED" && it.totalCount == 0 }.map { it.postKey }.toSet(),
+                dao.allExcludedImages(),
             )
         }
         ZipOutputStream(output.buffered()).use { zip ->
@@ -166,6 +169,7 @@ internal object LibraryBackup {
                         db.downloadDao().upsertTask(task.copy(status = status))
                     }
                     db.downloadDao().upsertItems(data.items)
+                    db.downloadDao().excludeImages(data.excludedImages)
                 }
             } finally {
                 db.close()
@@ -210,6 +214,11 @@ internal object LibraryBackup {
 
     private fun validate(data: LibraryManifest) {
         require(data.format == "kura-library" && data.version == 1) { "不支援此備份格式或版本" }
+        require(data.excludedImages.distinct().size == data.excludedImages.size)
+        for (image in data.excludedImages) {
+            SiteId.valueOf(image.postKey.substringBefore(':'))
+            require(image.postKey.substringAfter(':', "").isNotBlank() && image.url.isNotBlank())
+        }
         val settings = data.settings
         require(settings.cacheMiB in listOf(256, 512, 1024) && settings.pttMin in 0..100)
         NetworkPrefetchMode.valueOf(settings.prefetch)

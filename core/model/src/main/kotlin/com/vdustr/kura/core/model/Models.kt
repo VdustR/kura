@@ -96,7 +96,16 @@ data class MediaItem(
     val fetchViaBrowser: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
-)
+    val originalUrl: String? = null,
+) {
+    val sourceUrl: String get() = originalUrl ?: url
+}
+
+fun isGalleryMedia(site: SiteId, url: String): Boolean {
+    if (site != SiteId.MISSKON) return true
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return true
+    return !uri.host.equals("misskon.com", true) || uri.path != "/media/2024/06/dlp1.gif"
+}
 
 @Serializable
 data class BrowserImageRequest(val url: String, val refererUrl: String? = null)

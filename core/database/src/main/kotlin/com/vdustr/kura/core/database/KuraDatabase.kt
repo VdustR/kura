@@ -11,8 +11,9 @@ import androidx.room.RoomDatabase
         ReadHistoryEntity::class,
         DownloadTaskEntity::class,
         DownloadItemEntity::class,
+        ExcludedImageEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class KuraDatabase : RoomDatabase() {
@@ -35,6 +36,13 @@ abstract class KuraDatabase : RoomDatabase() {
             object : androidx.room.migration.Migration(2, 3) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE download_tasks ADD COLUMN failureReason TEXT")
+                }
+            },
+            object : androidx.room.migration.Migration(3, 4) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE excluded_images (postKey TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(postKey, url))",
+                    )
                 }
             },
         ).build()

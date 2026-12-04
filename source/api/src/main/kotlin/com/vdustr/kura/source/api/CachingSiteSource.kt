@@ -48,7 +48,11 @@ class CachingSiteSource(
         delegate.fetchBoardPosts(boardKey, cursor)
 
     override suspend fun fetchPostDetail(summary: PostSummary): SourceResult<PostDetail> {
-        val parserVersion = if (summary.siteId == SiteId.PTT_BEAUTY) "body-v2:" else ""
+        val parserVersion = when (summary.siteId) {
+            SiteId.PTT_BEAUTY -> "body-v2:"
+            SiteId.MISSKON, SiteId.FOURKHD -> "gallery-v2:"
+            else -> ""
+        }
         val key = "$parserVersion${summary.siteId.name}:${summary.boardKey}:${summary.id}"
         var owner = false
         val pending = mutex.withLock {
