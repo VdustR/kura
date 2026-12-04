@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -37,7 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vdustr.kura.core.model.FetchFailure
+import kotlinx.coroutines.delay
 
 data class WebViewVerificationRequest(
     val url: String,
@@ -113,6 +117,7 @@ class WebViewVerificationActivity : ComponentActivity() {
             MaterialTheme(colorScheme = VerificationDarkScheme) {
                 VerificationScreen(
                     initialUrl = initialUrl,
+                    cooldown = DcardCooldown.from(this),
                     siteName = siteName,
                     reason = reason,
                     browseOnly = intent.getBooleanExtra(WebViewVerificationContract.EXTRA_BROWSE_ONLY, false),
@@ -136,28 +141,26 @@ class WebViewVerificationActivity : ComponentActivity() {
         if (webViewRef != null) CookieManager.getInstance().flush()
         super.onPause()
     }
-
-    override fun onDestroy() {
-        webViewRef?.destroy()
-        webViewRef = null
-        super.onDestroy()
-    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun VerificationScreen(
     initialUrl: String,
+    cooldown: DcardCooldown,
     siteName: String,
     reason: String,
     browseOnly: Boolean,
-    onWebViewCreated: (WebView) -> Unit,
+    onWebViewCreated: (WebView?) -> Unit,
     onReload: () -> Unit,
     onCancel: () -> Unit,
     onComplete: () -> Unit,
 ) {
     var isLoading by remember { mutableStateOf(true) }
-    var currentUrl by remember { mutableStateOf(initialUrl) }
+    var currentUrl by rememberSaveable { mutableStateOf(initialUrl) }
+    var limited by rememberSaveable {
+        mutableStateOf(DcardCooldown.appliesTo(initialUrl) && cooldown.message() != null)
+    }
     var progress by remember { mutableIntStateOf(0) }
 
     Column(
@@ -165,6 +168,22 @@ private fun VerificationScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
+        if (limited) {
+            val remaining by produceState(cooldown.message()) {
+                while (value != null) {
+                    delay(1_000)
+                    value = cooldown.message()
+                }
+            }
+            Column(modifier = Modifier.statusBarsPadding().padding(16.dp)) {
+                Text(remaining ?: "可以重新開啟 Dcard 了。")
+                Row {
+                    TextButton(onClick = onCancel) { Text("關閉") }
+                    TextButton(enabled = remaining == null, onClick = { limited = false }) { Text("重試") }
+                }
+            }
+            return@Column
+        }
         Surface(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth(),
@@ -201,13 +220,19 @@ private fun VerificationScreen(
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(onClick = onReload) {
+                    OutlinedButton(onClick = {
+                        limited = DcardCooldown.appliesTo(currentUrl) && cooldown.message() != null
+                        if (!limited) onReload()
+                    }) {
                         Text("重整")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     if (!browseOnly) {
                         Button(
-                            onClick = onComplete,
+                            onClick = {
+                                limited = DcardCooldown.appliesTo(currentUrl) && cooldown.message() != null
+                                if (!limited) onComplete()
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                             ),
@@ -250,6 +275,10 @@ private fun VerificationScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
+            onRelease = {
+                onWebViewCreated(null)
+                it.destroy()
+            },
             factory = { context ->
                 WebView(context).apply {
                     val cookieManager = CookieManager.getInstance()
@@ -271,14 +300,47 @@ private fun VerificationScreen(
                     }
 
                     webViewClient = object : WebViewClient() {
+                        private var retryAfter: String? = null
+                        private var errorUrl: String? = null
+
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val scheme = request?.url?.scheme?.lowercase()
                             return scheme != "http" && scheme != "https"
                         }
 
+                        override fun onReceivedHttpError(
+                            view: WebView,
+                            request: WebResourceRequest,
+                            response: WebResourceResponse,
+                        ) {
+                            val url = request.url.toString()
+                            if (!request.isForMainFrame || !DcardCooldown.appliesTo(url)) return
+                            errorUrl = url
+                            retryAfter =
+                                response.responseHeaders?.entries?.firstOrNull {
+                                    it.key.equals("Retry-After", true)
+                                }?.value
+                            if (response.statusCode == 429) {
+                                currentUrl = url
+                                cooldown.record(retryAfter)
+                                limited = true
+                            }
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (url != null) {
                                 currentUrl = url
+                                if (view != null && !limited && DcardCooldown.appliesTo(url)) {
+                                    DcardCooldown.checkErrorDocument(view) { isLimitDocument ->
+                                        if (isLimitDocument &&
+                                            view.url == url &&
+                                            !limited
+                                        ) {
+                                            cooldown.record(retryAfter.takeIf { url == errorUrl })
+                                            limited = true
+                                        }
+                                    }
+                                }
                             }
                             isLoading = false
                             CookieManager.getInstance().flush()
@@ -286,8 +348,8 @@ private fun VerificationScreen(
                     }
 
                     onWebViewCreated(this)
-                    if (initialUrl.isNotBlank()) {
-                        loadUrl(initialUrl)
+                    if (currentUrl.isNotBlank()) {
+                        loadUrl(currentUrl)
                     }
                 }
             },

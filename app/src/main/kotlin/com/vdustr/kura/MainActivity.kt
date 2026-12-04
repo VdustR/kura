@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KuraDarkColorScheme) {
                 var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Feed) }
                 val scope = rememberCoroutineScope()
+                var vaultVisit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
                 val vaultState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 val notificationPermission =
                     rememberLauncherForActivityResult(
@@ -293,6 +294,7 @@ class MainActivity : ComponentActivity() {
                                 currentScreen = AppScreen.Reader(summary = post)
                             },
                             onOpenVault = {
+                                vaultVisit++
                                 currentScreen = AppScreen.Vault
                             },
                             onRequestVerification = { url, siteName, reason ->
@@ -321,6 +323,9 @@ class MainActivity : ComponentActivity() {
                         vaultState.SaveableStateProvider("vault") {
                             VaultScreen(
                                 viewModel = vaultViewModel,
+                                visit = vaultVisit,
+                                lastCompleted = app.prefs.getBoolean("vault_completed_tab", false),
+                                saveCompleted = { app.prefs.edit().putBoolean("vault_completed_tab", it).apply() },
                                 onOpenOriginal = { url, site, reason ->
                                     verificationLauncher.launch(WebViewVerificationRequest(url, site, reason))
                                 },

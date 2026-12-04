@@ -13,6 +13,46 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class DcardDocumentTest {
     @Test
+    fun cloudflareLimitDocumentSuppressesTheNextApiRequest() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val client = AndroidWebViewJsonFetcher(context, com.vdustr.kura.core.network.DcardCooldown())
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setHeader("Content-Type", "text/html").setBody(
+                    "<div id='cf-error-details'><h1>Error <span class='cf-error-code'>1015</span></h1>" +
+                        "<h2>You are being rate limited</h2></div>",
+                ),
+            )
+            server.enqueue(MockResponse().setBody("[]"))
+            server.start()
+            val first = client.fetchJson("board", server.url("/limit").toString())
+            assertTrue(
+                "Expected a rate limit, got $first",
+                first is WebViewFetchResult.HttpError && first.statusCode == 429,
+            )
+            val next = client.fetchJson("board", server.url("/list").toString())
+            assertTrue(next is WebViewFetchResult.HttpError && next.statusCode == 429)
+        }
+    }
+
+    @Test
+    fun forbiddenLimitPageHonorsRetryAfterInsteadOfOpeningVerification() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cooldown = com.vdustr.kura.core.network.DcardCooldown(now = { 0L })
+        val client = AndroidWebViewJsonFetcher(context, cooldown)
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setResponseCode(403).setHeader("Content-Type", "text/plain")
+                    .setHeader("Retry-After", "300").setBody("error code: 1015"),
+            )
+            server.start()
+            val result = client.fetchJson("board", server.url("/limited").toString())
+            assertTrue(result is WebViewFetchResult.HttpError && result.statusCode == 429)
+            assertTrue(cooldown.message().orEmpty().contains("300 秒"))
+        }
+    }
+
+    @Test
     fun mainDocumentHttpFailureIsNotAnEmptyGallery() = runBlocking {
         val fetcher = com.vdustr.kura.core.network.AndroidWebViewBrowserFetcher(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -54,7 +94,10 @@ class DcardDocumentTest {
                     val path = request.path.orEmpty()
                     paths.add(path)
                     return when (path) {
-                        "/list" -> MockResponse().setHeader("Content-Type", "application/json").setBody("[{\"id\":1}]")
+                        "/list" -> MockResponse().setHeader(
+                            "Content-Type",
+                            "application/json",
+                        ).setBody("[{\"id\":1,\"title\":\"Error 1015\"}]")
                         "/verify" -> MockResponse().setResponseCode(403).setBody("Verify")
                         "/busy" -> MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("Busy")
                         else -> MockResponse().setResponseCode(404)

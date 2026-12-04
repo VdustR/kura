@@ -4,6 +4,12 @@ import com.vdustr.kura.core.database.DownloadStatus
 import com.vdustr.kura.core.database.DownloadTaskEntity
 import java.text.Normalizer
 
+internal fun initialCompletedTab(tasks: List<DownloadTaskEntity>, lastCompleted: Boolean): Boolean =
+    (tasks.isNotEmpty() && tasks.all { it.status == DownloadStatus.COMPLETED.name }) || lastCompleted
+
+internal fun drawArchive(candidates: List<DownloadTaskEntity>, previousKey: String? = null): DownloadTaskEntity? =
+    candidates.filterNot { it.postKey == previousKey }.randomOrNull()
+
 internal fun filterArchive(
     tasks: List<DownloadTaskEntity>,
     query: String,
